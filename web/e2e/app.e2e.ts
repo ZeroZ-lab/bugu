@@ -468,6 +468,48 @@ test("S12:随机偏移在表单里设置,列表显示 ±分钟", async ({ page, 
   await expect(row(page, name)).toContainText("每天 09:00 ±10 分钟");
 });
 
+test("S10:表单里开启 webhook 触发,编辑页给出网址,POST 它就运行一次", async ({ page, request }) => {
+  const name = n("hook-trigger");
+  await createTask(request, name, "printf %s {payload}");
+  await openApp(page);
+  await row(page, name).getByRole("button", { name: "编辑" }).click();
+  let form = taskForm(page);
+  await form.getByLabel("收到 webhook 时运行").check();
+  await expect(form).toContainText("保存后在这里显示网址。");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(form).toBeHidden();
+  await expect(row(page, name)).toContainText("每天 09:00 + webhook");
+
+  await row(page, name).getByRole("button", { name: "编辑" }).click();
+  form = taskForm(page);
+  const url = await form.getByLabel("Webhook 网址").inputValue();
+  expect(url).toMatch(new RegExp(`^${base()}/hooks/[0-9a-f]{64}$`));
+  const resp = await request.post(url, { data: "hello from outside" });
+  expect(resp.ok(), await resp.text()).toBe(true);
+  const { id, trigger } = (await resp.json()) as { id: string; trigger: string };
+  expect(trigger).toBe("webhook");
+  await expect.poll(async () => (await (await request.get(`${base()}/api/v1/runs/${id}`, { headers: auth() })).json()).status).toBe("succeeded");
+  const logs = await (await request.get(`${base()}/api/v1/runs/${id}/logs`, { headers: auth() })).json();
+  expect(logs.stdout).toBe("hello from outside");
+});
+
+test("S10:表单里填写监视的路径,不按时间运行,列表显示文件变化", async ({ page, request }) => {
+  const name = n("watch-trigger");
+  await createTask(request, name, "printf %s {payload}");
+  await openApp(page);
+  await row(page, name).getByRole("button", { name: "编辑" }).click();
+  const form = taskForm(page);
+  await form.getByRole("radio", { name: "不按时间" }).check();
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(form.getByRole("alert")).toContainText("监视的路径");
+  await form.getByLabel("文件变化时运行(可选,每行一个路径)").fill("~/Downloads/inbox\n/tmp/bugu-e2e");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(form).toBeHidden();
+  await expect(row(page, name)).toContainText("文件变化");
+  const task = await (await request.get(`${base()}/api/v1/tasks/${name}`, { headers: auth() })).json();
+  expect(task.trigger).toEqual({ watch: ["~/Downloads/inbox", "/tmp/bugu-e2e"] });
+});
+
 test("时区、补跑和 webhook:表单保存,运行详情显示投递情况", async ({ page, request }) => {
   const received: string[] = [];
   const hook = createServer((req, res) => {

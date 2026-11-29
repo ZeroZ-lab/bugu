@@ -3,8 +3,10 @@ package task
 import (
 	"encoding/json"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"bugu/internal/i18n"
@@ -49,12 +51,19 @@ const (
 	OutputFromTask   = "task"   // 由任务自己写入 {output_file},调度器只检查它存在(R6)
 )
 
-// Trigger 保存时间触发的定义;Cron 和 At 必须且只能填写一个。调度解释留给 schedule。
+// Trigger 保存触发的定义。Cron 和 At 最多填写一个;Webhook 和 Watch 可以单独使用,也可以和它们并存,
+// 四者至少有一个。时间的解释留给 schedule。
 type Trigger struct {
 	Cron string    `json:"cron,omitempty"`
 	At   time.Time `json:"at,omitzero"`
 	// Jitter 是随机偏移的范围(S12,决策记录 0018):每次在原定时间前后不超过它的范围内触发。只用于 cron。
 	Jitter Duration `json:"jitter,omitzero"`
+	// Webhook 开启后,向这个任务的 webhook 网址 POST 会运行一次(S10,决策记录 0020)。
+	// 网址里的密钥由后台保管,不写在任务定义里。
+	Webhook bool `json:"webhook,omitempty"`
+	// Watch 列出要监视的文件或目录(S10,决策记录 0021):其中有文件新增、修改或删除,
+	// 并且安静下来之后运行一次。路径是绝对路径或以 ~/ 开头。
+	Watch []string `json:"watch,omitempty"`
 }
 
 // 补跑策略(S4)。
@@ -169,14 +178,38 @@ var namePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 // ValidName 报告 name 能否作为任务名。
 func ValidName(name string) bool { return namePattern.MatchString(name) }
 
+// MaxWatch 是一个任务最多监视的路径数。
+const MaxWatch = 20
+
+func validateWatch(paths []string) error {
+	if len(paths) > MaxWatch {
+		return i18n.Errorf("监视的路径最多 %d 个", MaxWatch)
+	}
+	for i, p := range paths {
+		if p != "~" && !strings.HasPrefix(p, "~/") && !filepath.IsAbs(p) {
+			return i18n.Errorf("监视的路径 %q 要写成绝对路径或以 ~/ 开头", p)
+		}
+		if slices.Contains(paths[:i], p) {
+			return i18n.Errorf("监视的路径 %q 重复了", p)
+		}
+	}
+	return nil
+}
+
 // Validate 检查任务定义中与执行方式无关的部分:名字、触发和通知设置。
 // 触发表达式本身是否合法由 schedule 判断,步骤能否执行由 exec 判断。
 func Validate(t Task) error {
 	if !ValidName(t.Name) {
 		return i18n.Errorf("任务名 %q 不合法:只能包含字母、数字、- 和 _,以字母或数字开头,最长 64 个字符", t.Name)
 	}
-	if (t.Trigger.Cron == "") == t.Trigger.At.IsZero() {
-		return i18n.Errorf("触发方式必须在 cron 表达式和一次性时间点之间二选一")
+	if t.Trigger.Cron != "" && !t.Trigger.At.IsZero() {
+		return i18n.Errorf("cron 表达式和一次性时间点只能填一个")
+	}
+	if t.Trigger.Cron == "" && t.Trigger.At.IsZero() && !t.Trigger.Webhook && len(t.Trigger.Watch) == 0 {
+		return i18n.Errorf("缺少触发方式:cron 表达式、一次性时间点、webhook、监视的路径至少要有一个")
+	}
+	if err := validateWatch(t.Trigger.Watch); err != nil {
+		return err
 	}
 	if t.Trigger.Jitter < 0 {
 		return i18n.Errorf("随机偏移不能是负的")
@@ -284,6 +317,8 @@ func (s Status) Finished() bool { return s != Queued && s != Running }
 const (
 	BySchedule = "schedule"
 	ByManual   = "manual"
+	ByWebhook  = "webhook" // 向任务的 webhook 网址 POST 触发(S10)
+	ByWatch    = "watch"   // 监视的文件有变化时触发(S10)
 )
 
 // Run 是任务的一次执行。执行核心填写状态、命令、起止时间、退出码和输出;

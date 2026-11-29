@@ -187,3 +187,18 @@ func TestTemplateVariables(t *testing.T) {
 		t.Fatalf("\n得到 %s\n应为 %s", got, want)
 	}
 }
+
+// S10: {payload} 是 webhook 触发收到的请求体。提示词里原样代入;交给 shell 的命令里代入为读取文件的
+// 命令替换,请求体里的引号和 $ 不被解释;没有请求体时为空。
+func TestS10PayloadVariable(t *testing.T) {
+	v := Vars{Payload: Output{Text: `{"a":"$(x)"}`, File: "/runs/1/payload"}}
+	if got := v.Expand("got {payload}"); got != `got {"a":"$(x)"}` {
+		t.Fatalf("Expand: %s", got)
+	}
+	if got := v.ExpandCommand("echo {payload}"); got != `echo "$(cat '/runs/1/payload')"` {
+		t.Fatalf("ExpandCommand: %s", got)
+	}
+	if got := (Vars{}).ExpandCommand("echo {payload}"); got != `echo ""` {
+		t.Fatalf("没有请求体: %s", got)
+	}
+}

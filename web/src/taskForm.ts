@@ -9,7 +9,9 @@ const DEFAULT_CRON = "0 2 * * *";
 
 export interface TaskForm {
   name: string;
-  trigger: "cron" | "at";
+  trigger: "cron" | "at" | "none"; // none:不按时间运行,只靠 webhook 或文件变化触发
+  hook: boolean; // webhook 触发(S10)
+  watch: string; // 监视的路径,每行一个(S10)
   schedule: Pick; // 定时重复时选的重复方式和时间(S9),保存时换算成 cron
   at: string;
   // steps 表示用步骤卡片编辑(T9):多个步骤,或者含文本步骤。
@@ -123,7 +125,7 @@ export function formFromTask(task: Task | null, runners: Runner[]): TaskForm {
   const firstRunner = agentRunners(runners)[0]?.name ?? "";
   if (!task) {
     return {
-      name: "", trigger: "cron", schedule: pickFromCron(DEFAULT_CRON), at: "", kind: "command", steps: [], command: "", path: "",
+      name: "", trigger: "cron", hook: false, watch: "", schedule: pickFromCron(DEFAULT_CRON), at: "", kind: "command", steps: [], command: "", path: "",
       runner: firstRunner, permission: permissionLevels(runners, firstRunner)[0] ?? "", prompt: "",
       cwd: "", timeout: "", notify: "on_content", silent: "", env: "",
       envFile: "", timezone: "", onMissed: "run_once", missedWindow: "", webhook: "", webhookWhen: "on_content", jitter: "",
@@ -138,7 +140,9 @@ export function formFromTask(task: Task | null, runners: Runner[]): TaskForm {
   const webhook = (task.notifications ?? []).find((n) => n.channel === "webhook");
   return {
     name: task.name,
-    trigger: task.trigger.cron ? "cron" : "at",
+    trigger: task.trigger.cron ? "cron" : task.trigger.at ? "at" : "none",
+    hook: task.trigger.webhook === true,
+    watch: (task.trigger.watch ?? []).join("\n"),
     schedule: pickFromCron(task.trigger.cron ?? DEFAULT_CRON),
     at: task.trigger.at ? toLocalInput(task.trigger.at) : "",
     kind: !simpleSteps(task) ? "steps" : agent ? "agent" : script.path ? "path" : "command",
@@ -170,6 +174,8 @@ export function taskFromForm(f: TaskForm, editing: Task | null, runners: Runner[
   delete out.next_run;
   delete out.running;
   delete out.last_run;
+  delete out.webhook_path;
+  const watch = f.watch.split("\n").map((l) => l.trim()).filter(Boolean);
 
   if (f.trigger === "cron") {
     out.trigger = {
@@ -182,10 +188,15 @@ export function taskFromForm(f: TaskForm, editing: Task | null, runners: Runner[
       const old = editing?.trigger.jitter;
       out.trigger.jitter = old && durationToMinutes(old) === f.jitter.trim() ? old : `${Math.round(jitter)}m`;
     }
-  } else {
+  } else if (f.trigger === "at") {
     if (!f.at) throw new Error(t("请选择运行时间。"));
     out.trigger = { at: new Date(f.at).toISOString() };
+  } else {
+    if (!f.hook && !watch.length) throw new Error(t("不按时间运行时,要开启 webhook 触发或填写监视的路径。"));
+    out.trigger = {};
   }
+  if (f.hook) out.trigger.webhook = true;
+  if (watch.length) out.trigger.watch = watch;
 
   if (f.kind === "steps") {
     if (f.steps.length === 0) throw new Error(t("至少要有一个步骤。"));

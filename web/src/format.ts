@@ -45,8 +45,17 @@ function durationSeconds(s?: string): number {
   return seconds;
 }
 
+// describeTrigger 写出触发方式;webhook 和文件变化接在后面:"每天 09:00 + webhook + 文件变化"(S10)。
 export function describeTrigger(tr: Trigger): string {
-  if (!tr.cron) return t("一次 {time}", { time: formatTime(tr.at) });
+  const parts = [describeTime(tr)];
+  if (tr.webhook) parts.push("webhook");
+  if (tr.watch?.length) parts.push(t("文件变化"));
+  return parts.filter(Boolean).join(" + ");
+}
+
+function describeTime(tr: Trigger): string {
+  if (tr.at) return t("一次 {time}", { time: formatTime(tr.at) });
+  if (!tr.cron) return "";
   const text = describeCron(tr.cron);
   // 随机偏移(S12)写在后面:"每天 09:00 ±10 分钟"。
   const s = durationSeconds(tr.jitter);

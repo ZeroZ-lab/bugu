@@ -65,6 +65,8 @@ type Info struct {
 	Live *Live
 	// Offset 是这次定时触发的随机偏移(S12)。模板变量里的时间去掉它,按时的运行就是原定时间点。
 	Offset time.Duration
+	// Payload 是 webhook 触发时收到的请求体和保存它的文件,作为 {payload} 交给步骤(S10)。
+	Payload runner.Output
 }
 
 // DefaultMaxOutput 是每路输出默认保留的字节数。
@@ -231,7 +233,7 @@ func (e Executor) Run(ctx context.Context, t task.Task, info Info) (r task.Run, 
 		r.Status = task.Canceled
 		return r, err
 	}
-	cwd, err := expandHome(t.Cwd)
+	cwd, err := ExpandHome(t.Cwd)
 	if err != nil {
 		return r, err
 	}
@@ -279,7 +281,7 @@ func (e Executor) Run(ctx context.Context, t task.Task, info Info) (r task.Run, 
 		defer os.RemoveAll(runDir)
 	}
 	// {date}、{time} 等按任务的时区显示(E7)。
-	vars := runner.Vars{TaskName: t.Name, Now: t.In(e.Clock.Now().Add(-info.Offset)), LastRun: t.In(info.LastRun), RunDir: runDir, StateDir: info.StateDir, Steps: map[string]runner.Output{}}
+	vars := runner.Vars{TaskName: t.Name, Now: t.In(e.Clock.Now().Add(-info.Offset)), LastRun: t.In(info.LastRun), RunDir: runDir, StateDir: info.StateDir, Steps: map[string]runner.Output{}, Payload: info.Payload}
 	if info.LastRun.IsZero() {
 		vars.LastRun = t.In(t.CreatedAt)
 	}
@@ -393,7 +395,7 @@ func (e Executor) Run(ctx context.Context, t task.Task, info Info) (r task.Run, 
 // readEnvFile 读取环境变量文件:每行一个 名=值,可以有 export 前缀,值可以用单引号或双引号包住;
 // 空行和 # 开头的行忽略。相对路径相对于任务的工作目录。
 func readEnvFile(path, cwd string) (map[string]string, error) {
-	path, err := expandHome(path)
+	path, err := ExpandHome(path)
 	if err != nil {
 		return nil, err
 	}
@@ -499,7 +501,7 @@ func applyEnvelope(r *task.Run, path, runDir string) error {
 	}
 	r.Summary, r.Notify, r.Message = strings.TrimSpace(env.Summary), env.Notify, env.Message
 	for _, a := range env.Artifacts {
-		a, err := expandHome(a)
+		a, err := ExpandHome(a)
 		if err != nil {
 			return err
 		}
@@ -525,7 +527,7 @@ func applyEnvelope(r *task.Run, path, runDir string) error {
 
 // outputFile 算出本次的产物文件路径,并预检产物目录(E6):不存在就建,建不了或不可写就不启动。
 func outputFile(t task.Task, cwd string, vars runner.Vars) (string, error) {
-	dir, err := expandHome(t.Output.Dir)
+	dir, err := ExpandHome(t.Output.Dir)
 	if err != nil {
 		return "", err
 	}
@@ -612,7 +614,7 @@ func (e Executor) step(ctx context.Context, t task.Task, i int, c step) (r task.
 			argv = []string{"/bin/sh", "-c", c.vars.ExpandCommand(s.Script.Command)}
 			break
 		}
-		path, err := expandHome(s.Script.Path)
+		path, err := ExpandHome(s.Script.Path)
 		if err != nil {
 			return r, err
 		}
@@ -954,8 +956,8 @@ func environment(base []string, extra map[string]string) []string {
 	return result
 }
 
-// 只展开当前用户的 ~/，不执行 shell 替换。
-func expandHome(path string) (string, error) {
+// ExpandHome 只展开当前用户的 ~/，不执行 shell 替换。
+func ExpandHome(path string) (string, error) {
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		home, err := os.UserHomeDir()
 		if err != nil {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -88,6 +89,10 @@ func (f *fake) RevokeToken(name string) error        { return f.call("RevokeToke
 func (f *fake) Hosts(probe bool) ([]api.Host, error) { return nil, f.call(fmt.Sprint("Hosts ", probe)) }
 func (f *fake) PutHost(h api.Host) (api.Host, error) { return h, f.call("PutHost " + h.Name) }
 func (f *fake) RemoveHost(name string) error         { return f.call("RemoveHost " + name) }
+func (f *fake) Hook(secret string, payload []byte, key string) (task.Run, error) {
+	f.key = key
+	return task.Run{ID: "r1", Trigger: task.ByWebhook}, f.call(fmt.Sprintf("Hook %s %d", secret, len(payload)))
+}
 func (f *fake) SaveRunner(name string, raw []byte) (api.Runner, error) {
 	return api.Runner{Name: name}, f.call("SaveRunner " + name + " " + string(raw))
 }
@@ -379,5 +384,35 @@ func TestHostsWithoutProbe(t *testing.T) {
 	do(serve(f), "GET", "/hosts", "", authed)
 	if strings.Join(f.calls, ";") != "Hosts false;Hosts true" {
 		t.Fatalf("calls=%v", f.calls)
+	}
+}
+
+// S10: webhook 网址不需要令牌,只接受 POST /hooks/<密钥>;请求体超过上限时不交给后台。
+// 其他形状的 /hooks 路径仍然要令牌。
+func TestS10HookRouteNeedsNoTokenOnlyPost(t *testing.T) {
+	f := &fake{}
+	h := serve(f)
+	hit := func(method, path, body string, header map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		for k, v := range header {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := hit("POST", "/hooks/abc", "hello", map[string]string{api.KeyHeader: "d1"}); rec.Code != http.StatusOK || f.key != "d1" {
+		t.Fatalf("code=%d body=%s key=%q", rec.Code, rec.Body, f.key)
+	}
+	if rec := hit("POST", "/hooks/abc", strings.Repeat("x", MaxPayload+1), nil); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("超限: code=%d", rec.Code)
+	}
+	for _, c := range []struct{ method, path string }{{"GET", "/hooks/abc"}, {"POST", "/hooks/"}, {"POST", "/hooks/abc/x"}} {
+		if rec := hit(c.method, c.path, "", nil); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s: code=%d,期望要令牌", c.method, c.path, rec.Code)
+		}
+	}
+	if want := []string{"Hook abc 5"}; !slices.Equal(f.calls, want) {
+		t.Fatalf("calls=%v,期望 %v", f.calls, want)
 	}
 }

@@ -12,6 +12,8 @@ import (
 const (
 	// Prefix 是全部接口路径的前缀。
 	Prefix = "/api/v1"
+	// HookPrefix 是 webhook 触发网址的路径前缀。它不在 Prefix 之下,不需要令牌,网址里的密钥就是凭据(决策记录 0020)。
+	HookPrefix = "/hooks/"
 	// KeyHeader 携带客户端生成的幂等标识(C8)。带同一个标识重试,不会重复触发运行。
 	KeyHeader = "Idempotency-Key"
 
@@ -31,6 +33,17 @@ type TaskInfo struct {
 	NextRun time.Time `json:"next_run,omitzero"` // 暂停或不会再触发时为空。
 	Running bool      `json:"running"`
 	LastRun *task.Run `json:"last_run,omitempty"` // 最近一次已经结束的运行;还没有时为空。
+	// WebhookPath 是开启了 webhook 触发的任务的网址路径,形如 /hooks/<密钥>,接在后台的地址后面(S10)。
+	WebhookPath string `json:"webhook_path,omitempty"`
+}
+
+// HookResult 是 webhook 触发的响应。网址只能触发、不能读数据,所以只有编号、状态、来源和说明,
+// 不带输出、命令、产物这些运行结果(S10,决策记录 0020)。
+type HookResult struct {
+	ID      string      `json:"id"`
+	Status  task.Status `json:"status"`
+	Trigger string      `json:"trigger"`
+	Note    string      `json:"note,omitempty"` // 如跳过的原因
 }
 
 // Logs 是一次运行的输出。Stdout 和 Stderr 是整次运行的结果,Steps 是每个步骤各自的输出,

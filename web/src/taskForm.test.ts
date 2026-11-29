@@ -257,3 +257,62 @@ describe("随机偏移", () => {
     expect(describeTrigger({ cron: "0 9 * * *" })).toBe("每天 09:00");
   });
 });
+
+// S10:webhook 触发可以单独用,也可以和定时并存。
+describe("S10 webhook 触发", () => {
+  const hooked: Task = { name: "h", trigger: { cron: "0 9 * * *", webhook: true }, steps: [{ type: "script", script: { command: "true" } }], webhook_path: "/hooks/abc" };
+
+  it("开启后和定时一起写进触发;后台填写的网址不带回去", () => {
+    const f = formFromTask(hooked, runners);
+    expect(f).toMatchObject({ trigger: "cron", hook: true });
+    const out = taskFromForm(f, hooked, runners);
+    expect(out.trigger).toEqual({ cron: "0 9 * * *", webhook: true });
+    expect(out).not.toHaveProperty("webhook_path");
+  });
+
+  it("不按时间运行时只有 webhook,没开 webhook 就报错", () => {
+    const f = { ...formFromTask(null, runners), name: "h", command: "true", trigger: "none" as const, hook: true };
+    expect(taskFromForm(f, null, runners).trigger).toEqual({ webhook: true });
+    expect(formFromTask({ ...hooked, trigger: { webhook: true } }, runners).trigger).toBe("none");
+    expect(() => taskFromForm({ ...f, hook: false }, null, runners)).toThrow("webhook");
+  });
+
+  it("关闭后触发里没有 webhook", () => {
+    const f = { ...formFromTask(hooked, runners), hook: false };
+    expect(taskFromForm(f, hooked, runners).trigger).toEqual({ cron: "0 9 * * *" });
+  });
+
+  it("描述里带上 webhook", () => {
+    expect(describeTrigger({ webhook: true })).toBe("webhook");
+    expect(describeTrigger({ cron: "0 9 * * *", webhook: true })).toBe("每天 09:00 + webhook");
+  });
+});
+
+// S10:文件变化触发,一行一个路径;可以单独用,也可以和定时、webhook 并存。
+describe("S10 文件变化触发", () => {
+  const watched: Task = { name: "w", trigger: { cron: "0 9 * * *", watch: ["/data/in", "~/notes"] }, steps: [{ type: "script", script: { command: "true" } }] };
+
+  it("一行一个路径,空行忽略,和定时一起写进触发", () => {
+    const f = formFromTask(watched, runners);
+    expect(f.watch).toBe("/data/in\n~/notes");
+    const out = taskFromForm({ ...f, watch: " /data/in \n\n~/notes\n" }, watched, runners);
+    expect(out.trigger).toEqual({ cron: "0 9 * * *", watch: ["/data/in", "~/notes"] });
+  });
+
+  it("不按时间运行时可以只监视文件;既不监视也不开 webhook 就报错", () => {
+    const f = { ...formFromTask(null, runners), name: "w", command: "true", trigger: "none" as const, watch: "/data/in" };
+    expect(taskFromForm(f, null, runners).trigger).toEqual({ watch: ["/data/in"] });
+    expect(formFromTask({ ...watched, trigger: { watch: ["/a"] } }, runners).trigger).toBe("none");
+    expect(() => taskFromForm({ ...f, watch: "  " }, null, runners)).toThrow("监视");
+  });
+
+  it("清空后触发里没有 watch", () => {
+    const f = { ...formFromTask(watched, runners), watch: "" };
+    expect(taskFromForm(f, watched, runners).trigger).toEqual({ cron: "0 9 * * *" });
+  });
+
+  it("描述里带上文件变化", () => {
+    expect(describeTrigger({ watch: ["/a"] })).toBe("文件变化");
+    expect(describeTrigger({ cron: "0 9 * * *", webhook: true, watch: ["/a"] })).toBe("每天 09:00 + webhook + 文件变化");
+  });
+});

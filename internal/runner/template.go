@@ -16,6 +16,8 @@ type Vars struct {
 	OutputFile string
 	Prev       Output // 上一个步骤的输出
 	Steps      map[string]Output
+	// Payload 是 webhook 触发时收到的请求体(S10);其他方式触发时为空。
+	Payload Output
 }
 
 // Output 是一个步骤的输出:文本本身,以及保存它的文件。
@@ -70,7 +72,7 @@ func (v Vars) expand(s string, shell bool) string {
 	return b.String()
 }
 
-// lookup 返回变量的值。步骤输出返回 out,其他变量返回 text。
+// lookup 返回变量的值。步骤输出和请求体返回 out,其他变量返回 text。
 func (v Vars) lookup(key string) (text string, out *Output, ok bool) {
 	switch key {
 	case "date":
@@ -91,6 +93,8 @@ func (v Vars) lookup(key string) (text string, out *Output, ok bool) {
 		return v.OutputFile, nil, true
 	case "prev":
 		return "", &v.Prev, true
+	case "payload":
+		return "", &v.Payload, true
 	}
 	if name, ok := StepRef(key); ok {
 		if o, found := v.Steps[name]; found {

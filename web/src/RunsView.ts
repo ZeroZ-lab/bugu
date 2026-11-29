@@ -94,7 +94,7 @@ export class RunsView extends Component<Props> {
                   h("td", { class: "mono task", title: r.task }, r.task),
                   h("td", { class: "status" }, Mark(kind, label)),
                   h("td", { class: "extra" }, r.exit_code === undefined ? "-" : String(r.exit_code)),
-                  h("td", { class: "extra" }, r.trigger === "manual" ? t("手动") : t("定时")),
+                  h("td", { class: "extra" }, r.trigger === "manual" ? t("手动") : r.trigger === "webhook" ? "webhook" : r.trigger === "watch" ? t("文件变化") : t("定时")),
                   h("td", { class: "wrap" }, note),
                 );
               }),

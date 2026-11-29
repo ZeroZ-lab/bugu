@@ -56,11 +56,13 @@ type engine struct {
 	deferred   map[string]bool // 因为刚醒来而推迟了补跑的任务
 
 	mu      sync.Mutex
-	since   map[string]time.Time  // 每个任务已评估到的时间点
-	running map[string]string     // 任务名 → 进行中的运行编号
-	live    map[string]*exec.Live // 运行编号 → 进行中的运行正在产生的输出(G6)
-	keys    map[string]string     // 幂等标识 → 运行编号
-	wg      sync.WaitGroup        // 进行中的运行
+	since   map[string]time.Time   // 每个任务已评估到的时间点
+	running map[string]string      // 任务名 → 进行中的运行编号
+	live    map[string]*exec.Live  // 运行编号 → 进行中的运行正在产生的输出(G6)
+	keys    map[string]string      // 幂等标识 → 运行编号
+	hooks   map[string]string      // 任务名 → webhook 网址的密钥(S10)
+	watches map[string]*watchState // 任务名 → 文件监视的状态(S10)
+	wg      sync.WaitGroup         // 进行中的运行
 }
 
 // settleAfterWake 是醒来或启动之后,要连续醒着多久才补跑错过的触发(决策记录 0016)。
@@ -74,7 +76,7 @@ func newEngine(ctx context.Context, c clock.Clock, st *store.Store, loginShell s
 	e := &engine{
 		clock: c, store: st, runners: runners, ctx: ctx, log: log,
 		exec:    exec.Executor{Clock: c, Runners: runners.Get, LoginShell: loginShell},
-		running: map[string]string{}, live: map[string]*exec.Live{}, keys: map[string]string{}, deferred: map[string]bool{}, wakeGap: time.Minute,
+		running: map[string]string{}, live: map[string]*exec.Live{}, keys: map[string]string{}, watches: map[string]*watchState{}, deferred: map[string]bool{}, wakeGap: time.Minute,
 		http: &http.Client{}, wake: make(chan struct{}, 1),
 	}
 	e.applySettings()
@@ -94,6 +96,12 @@ func newEngine(ctx context.Context, c clock.Clock, st *store.Store, loginShell s
 		}
 	}
 	var err error
+	if e.hooks, err = st.LoadWebhooks(); err != nil {
+		return nil, i18n.Errorf("读取 webhook 密钥: %w", err)
+	}
+	if err := e.reconcileHooks(); err != nil {
+		return nil, i18n.Errorf("整理 webhook 密钥: %w", err)
+	}
 	if e.since, err = st.LoadState(); errors.Is(err, store.ErrStateBroken) {
 		// 坏了的进度不该让后台起不来:各任务从现在开始计时,只是这段时间错过的不补跑。
 		log(i18n.T("调度进度文件损坏,已改名为 state.json.broken;各任务从现在开始计时,停机期间错过的触发不补跑: %v", err))
@@ -112,8 +120,12 @@ func newEngine(ctx context.Context, c clock.Clock, st *store.Store, loginShell s
 	return e, nil
 }
 
-// tick 评估所有任务,触发到点的。后台每隔一小段时间调用一次,启动时也调用一次以处理停机期间错过的。
-func (e *engine) tick() {
+// tick 评估所有任务,触发到点的,再查看监视的文件。后台每隔一小段时间调用一次,
+// 启动时也调用一次以处理停机期间错过的。
+func (e *engine) tick() { e.pollWatches(e.evaluate()) }
+
+// evaluate 按时间评估所有任务,返回读到的任务。
+func (e *engine) evaluate() []task.Task {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.clock.Now()
@@ -124,7 +136,7 @@ func (e *engine) tick() {
 	tasks, err := e.store.ListTasks()
 	if err != nil {
 		e.log(i18n.T("读取任务失败: %v", err))
-		return
+		return nil
 	}
 	for _, t := range tasks {
 		if t.Paused {
@@ -173,10 +185,11 @@ func (e *engine) tick() {
 				note = i18n.T("%s;%s", note, waited)
 			}
 		}
-		if _, err := e.start(t, task.BySchedule, d.ScheduledFor, note, ""); err != nil {
+		if _, err := e.start(t, task.BySchedule, d.ScheduledFor, note, "", nil); err != nil {
 			e.log(i18n.T("任务 %s 启动失败: %v", t.Name, err))
 		}
 	}
+	return tasks
 }
 
 // missed 为按补跑策略不再运行的触发留一条"错过"的记录(S4、O3)。调用者持有锁。
@@ -222,9 +235,9 @@ func (e *engine) setSince(name string, at time.Time) bool {
 	return true
 }
 
-// start 为任务建立一次运行并开始执行。调用者持有锁。
-// 同一任务上一次还没结束时,定时触发记为跳过(S5),手动触发直接报冲突。
-func (e *engine) start(t task.Task, trigger string, scheduledFor time.Time, note, key string) (task.Run, error) {
+// start 为任务建立一次运行并开始执行。调用者持有锁。payload 是 webhook 触发收到的请求体,其他触发为 nil。
+// 同一任务上一次还没结束时,定时和 webhook 触发记为跳过(S5),手动触发直接报冲突。
+func (e *engine) start(t task.Task, trigger string, scheduledFor time.Time, note, key string, payload []byte) (task.Run, error) {
 	now := e.clock.Now()
 	id, err := e.store.NewRunID(now)
 	if err != nil {
@@ -240,11 +253,26 @@ func (e *engine) start(t task.Task, trigger string, scheduledFor time.Time, note
 		}
 		r.Status, r.FinishedAt = task.Skipped, now
 		r.Note = i18n.T("上一次运行 %s 尚未结束,本次跳过", busy)
-		return r, e.store.CreateRun(r, t)
+		if err := e.store.CreateRun(r, t); err != nil {
+			return r, err
+		}
+		if key != "" {
+			e.keys[key] = r.ID // 发送方重发这一次时,返回这条跳过的记录,不再建一条
+		}
+		return r, nil
 	}
 	r.Status, r.StartedAt = task.Running, now
 	if err := e.store.CreateRun(r, t); err != nil {
 		return r, err
+	}
+	var in runner.Output
+	if payload != nil {
+		file, err := e.store.SavePayload(r.ID, payload)
+		if err != nil {
+			r.Status, r.FinishedAt, r.Error = task.Failed, e.clock.Now(), i18n.T("保存请求体失败: %v", err)
+			return r, e.store.FinishRun(r)
+		}
+		in = runner.Output{Text: string(payload), File: file}
 	}
 	e.running[t.Name] = r.ID
 	live := &exec.Live{}
@@ -253,13 +281,13 @@ func (e *engine) start(t task.Task, trigger string, scheduledFor time.Time, note
 		e.keys[key] = r.ID
 	}
 	e.wg.Add(1)
-	go e.execute(r, t, live)
+	go e.execute(r, t, live, in)
 	return r, nil
 }
 
-func (e *engine) execute(r task.Run, t task.Task, live *exec.Live) {
+func (e *engine) execute(r task.Run, t task.Task, live *exec.Live, payload runner.Output) {
 	defer e.wg.Done()
-	info := exec.Info{LastRun: e.lastSuccess(t.Name), Live: live}
+	info := exec.Info{LastRun: e.lastSuccess(t.Name), Live: live, Payload: payload}
 	if r.Trigger == task.BySchedule {
 		// 模板里的时间去掉随机偏移:提前到前一天 23:55 跑的 00:00 任务,{date} 仍是当天(S12)。
 		info.Offset = schedule.Offset(t.Trigger, t.Name, r.ScheduledFor)
@@ -323,6 +351,7 @@ func (e *engine) execute(r task.Run, t task.Task, live *exec.Live) {
 	delete(e.running, t.Name)
 	delete(e.live, r.ID)
 	e.mu.Unlock()
+	e.afterRun(t)
 	for _, d := range queued {
 		if d.Channel == task.ChannelSystem {
 			e.showSystem(d, r)
@@ -519,6 +548,9 @@ func (e *engine) check(t task.Task) error {
 func (e *engine) info(t task.Task, last map[string]*task.Run) api.TaskInfo {
 	i := api.TaskInfo{Task: t, LastRun: last[t.Name]}
 	_, i.Running = e.running[t.Name]
+	if secret := e.hooks[t.Name]; t.Trigger.Webhook && secret != "" {
+		i.WebhookPath = api.HookPrefix + secret
+	}
 	if !t.Paused {
 		o, _ := schedule.NextOccurrence(t.Trigger, t.Name, t.In(e.clock.Now()))
 		i.NextRun = o.At // 设置了随机偏移时就是实际会触发的时间
@@ -610,7 +642,11 @@ func (e *engine) CreateTask(t task.Task) (api.TaskInfo, error) {
 	}
 	switch existing, err := e.store.LoadTask(t.Name); {
 	case err == nil && sameDefinition(existing, t):
-		return e.info(existing, nil), nil // 重复提交同一个定义(C8)
+		// 重复提交同一个定义(C8)。上次保存密钥失败的话,这里补上。
+		if err := e.syncHook(t.Name, t.Trigger.Webhook); err != nil {
+			return api.TaskInfo{}, err
+		}
+		return e.info(existing, nil), nil
 	case err == nil:
 		return api.TaskInfo{}, api.Wrap(api.CodeConflict, i18n.Errorf("已有名为 %q 的任务且定义不同;修改请用 bugu edit,或换一个名字", t.Name))
 	case !errors.Is(err, store.ErrNotFound):
@@ -624,6 +660,10 @@ func (e *engine) CreateTask(t task.Task) (api.TaskInfo, error) {
 	if err := e.store.SaveTask(t); err != nil {
 		return api.TaskInfo{}, err
 	}
+	if err := e.syncHook(t.Name, t.Trigger.Webhook); err != nil {
+		return api.TaskInfo{}, err
+	}
+	e.rewatch(t)
 	e.startFrom(t, now) // 创建之前的时间点不算错过
 	return e.info(t, nil), nil
 }
@@ -648,6 +688,10 @@ func (e *engine) UpdateTask(name string, t task.Task) (api.TaskInfo, error) {
 	if err := e.store.SaveTask(t); err != nil {
 		return api.TaskInfo{}, err
 	}
+	if err := e.syncHook(name, t.Trigger.Webhook); err != nil {
+		return api.TaskInfo{}, err
+	}
+	e.rewatch(t)
 	// 触发方式变了,或从暂停恢复:从现在重新计时,不补跑之前的时间点。
 	if x, y := old.Trigger, t.Trigger; x.Cron != y.Cron || !x.At.Equal(y.At) || x.Jitter != y.Jitter || (old.Paused && !t.Paused) {
 		e.startFrom(t, e.clock.Now())
@@ -664,6 +708,10 @@ func (e *engine) DeleteTask(name string) error {
 		return err
 	}
 	e.setSince(name, time.Time{})
+	delete(e.watches, name)
+	if err := e.syncHook(name, false); err != nil {
+		e.log(i18n.T("任务 %s 的 webhook 密钥删除失败: %v", name, err))
+	}
 	return nil
 }
 
@@ -682,6 +730,7 @@ func (e *engine) SetPaused(name string, paused bool) (api.TaskInfo, error) {
 		if !paused {
 			e.startFrom(t, e.clock.Now()) // 暂停期间的时间点不补跑
 		}
+		e.rewatch(t) // 暂停期间的文件变化也不补跑
 	}
 	return e.info(t, nil), nil
 }
@@ -696,7 +745,7 @@ func (e *engine) RunNow(name, key string) (task.Run, error) {
 	if err != nil {
 		return task.Run{}, err
 	}
-	return e.start(t, task.ByManual, time.Time{}, "", key)
+	return e.start(t, task.ByManual, time.Time{}, "", key, nil)
 }
 
 func (e *engine) Runs(taskName string, limit int) ([]task.Run, error) {

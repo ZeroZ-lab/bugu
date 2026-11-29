@@ -20,7 +20,7 @@ bugu add / list / run / …          bugu serve
 
 本机客户端靠数据目录(默认 `~/.bugu`,可用 `BUGU_HOME` 指定)里的两个文件找到后台:`endpoint.json` 是后台实际监听的地址,`token` 是令牌。数据目录由一个文件锁独占,同一份数据只会有一个后台。目录布局见 `internal/store/store.go` 的注释,接口列表见 `internal/server/server.go`。
 
-每个接口请求先校验来源再校验令牌,之后才到达处理器:带 `Origin` 的请求必须与请求目标同源,令牌只从 `Authorization: Bearer` 请求头读取([ADR 0001](adr/0001-http-and-token.md),PRD 7.10)。
+每个接口请求先校验来源再校验令牌,之后才到达处理器:带 `Origin` 的请求必须与请求目标同源,令牌只从 `Authorization: Bearer` 请求头读取([ADR 0001](adr/0001-http-and-token.md),PRD 7.10)。唯一不经过这道校验的接口是 webhook 触发 `POST /hooks/<密钥>`:密钥由后台为开启了 webhook 触发的任务生成,存在 `webhooks.json`,只能运行对应的那一个任务,请求体作为 `{payload}` 交给步骤([ADR 0020](adr/0020-webhook-trigger.md))。
 
 ## 界面
 

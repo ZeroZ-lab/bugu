@@ -454,3 +454,66 @@ func TestS12ShortDuration(t *testing.T) {
 		}
 	}
 }
+
+var hookURL = regexp.MustCompile(`webhook: (http://\S+/hooks/[0-9a-f]{64})`)
+
+// S10: --hook 开启 webhook 触发,可以不给 --schedule;输出完整网址,POST 它就运行一次。
+// 换时间不会关掉 webhook;--hook=false 关闭。
+func TestS10HookFlag(t *testing.T) {
+	d := backend(t)
+	out := ok(t, "add", "h", "--hook", "--command", "printf %s {payload}")
+	m := hookURL.FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("add 的输出里没有 webhook 网址:\n%s", out)
+	}
+	resp, err := http.Post(m[1], "application/json", strings.NewReader(`{"n":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	d.Wait()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST %s: %d", m[1], resp.StatusCode)
+	}
+	if runs := ok(t, "runs", "h"); !strings.Contains(runs, "succeeded") {
+		t.Fatalf("runs:\n%s", runs)
+	}
+	if list := ok(t, "list"); !strings.Contains(list, "webhook") {
+		t.Fatalf("list:\n%s", list)
+	}
+
+	ok(t, "edit", "h", "--schedule", "0 9 * * *")
+	if show := ok(t, "show", "h"); !strings.Contains(show, `"webhook": true`) || !strings.Contains(show, `"cron": "0 9 * * *"`) {
+		t.Fatalf("换时间后应保留 webhook:\n%s", show)
+	}
+	if list := ok(t, "list"); !strings.Contains(list, "0 9 * * * + webhook") {
+		t.Fatalf("list:\n%s", list)
+	}
+	ok(t, "edit", "h", "--hook=false")
+	if show := ok(t, "show", "h"); strings.Contains(show, "webhook") {
+		t.Fatalf("--hook=false 之后:\n%s", show)
+	}
+	fails(t, 2, "--hook", "add", "none", "--command", "true")
+}
+
+// S10: --watch 可以重复给出,代替 --schedule 或和它同时用;换时间时保留监视的路径,--watch none 清掉。
+func TestS10WatchFlag(t *testing.T) {
+	backend(t)
+	ok(t, "add", "w", "--watch", "/data/in", "--watch", "~/notes", "--command", "printf %s {payload}")
+	if show := ok(t, "show", "w"); !strings.Contains(show, `"/data/in"`) || !strings.Contains(show, `"~/notes"`) {
+		t.Fatalf("show:\n%s", show)
+	}
+	if list := ok(t, "list"); !strings.Contains(list, "文件变化") {
+		t.Fatalf("list:\n%s", list)
+	}
+	ok(t, "edit", "w", "--schedule", "0 9 * * *")
+	if list := ok(t, "list"); !strings.Contains(list, "0 9 * * * + 文件变化") {
+		t.Fatalf("换时间后应保留监视:\n%s", list)
+	}
+	ok(t, "edit", "w", "--watch", "none")
+	if show := ok(t, "show", "w"); strings.Contains(show, "watch") {
+		t.Fatalf("--watch none 之后:\n%s", show)
+	}
+	fails(t, 1, "绝对路径", "add", "rel", "--watch", "notes", "--command", "true")
+	fails(t, 2, "--watch", "add", "none", "--command", "true")
+}

@@ -16,7 +16,7 @@ func (e Executor) Plan(t task.Task, info Info) (api.Plan, error) {
 	if err := Validate(t, e.Runners); err != nil {
 		return api.Plan{}, err
 	}
-	cwd, err := expandHome(t.Cwd)
+	cwd, err := ExpandHome(t.Cwd)
 	if err != nil {
 		return api.Plan{}, err
 	}
@@ -52,7 +52,7 @@ func (e Executor) Plan(t task.Task, info Info) (api.Plan, error) {
 				ps.Command = []string{"/bin/sh", "-c", vars.ExpandCommand(s.Script.Command)}
 				break
 			}
-			path, err := expandHome(s.Script.Path)
+			path, err := ExpandHome(s.Script.Path)
 			if err != nil {
 				return api.Plan{}, err
 			}

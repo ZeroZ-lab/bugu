@@ -39,6 +39,8 @@ var ErrNotFound = errors.New("store: not found")
 //	state.json                每个任务已评估到的时间点
 //	settings.json             后台的设置(界面语言等)
 //	tokens.json               另外创建的访问令牌:名字、SHA-256 哈希和创建时间,不存明文(C5)
+//	webhooks.json             开启了 webhook 触发的任务的网址密钥:任务名 → 密钥(S10,决策记录 0020)
+//	runs/<运行编号>/payload    webhook 触发时收到的请求体
 //	hosts.json                登记的其他主机,由 hosts 包读写
 type Store struct {
 	dir string
@@ -432,6 +434,31 @@ func (s *Store) LoadTokens() ([]StoredToken, error) {
 // SaveTokens 保存另外创建的访问令牌,文件只有当前用户可读。
 func (s *Store) SaveTokens(list []StoredToken) error {
 	return writeJSON(filepath.Join(s.dir, "tokens.json"), list)
+}
+
+// LoadWebhooks 读取 webhook 触发的网址密钥,键是任务名。文件不存在时返回空表。
+func (s *Store) LoadWebhooks() (map[string]string, error) {
+	m := map[string]string{}
+	err := readJSON(filepath.Join(s.dir, "webhooks.json"), &m)
+	if errors.Is(err, ErrNotFound) {
+		return map[string]string{}, nil
+	}
+	return m, err
+}
+
+// SaveWebhooks 保存 webhook 触发的网址密钥,文件只有当前用户可读。
+func (s *Store) SaveWebhooks(m map[string]string) error {
+	return writeJSON(filepath.Join(s.dir, "webhooks.json"), m)
+}
+
+// SavePayload 把 webhook 触发收到的请求体存进运行的存档,返回文件的路径。
+func (s *Store) SavePayload(id string, data []byte) (string, error) {
+	dir, err := s.runDir(id)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "payload")
+	return path, writeFile(path, data)
 }
 
 // LoadSettings 把设置读进 v,还没有设置过时不改动 v。

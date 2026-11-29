@@ -80,6 +80,7 @@ interface FormProps {
 const TRIGGERS = [
   ["cron", n("定时重复")],
   ["at", n("只运行一次")],
+  ["none", n("不按时间")],
 ] as const;
 
 const KINDS = [
@@ -115,6 +116,9 @@ const range = (from: number, to: number) => Array.from({ length: to - from + 1 }
 
 // "其他"一栏里的各项。
 const ADVANCED = ["timeout", "notify", "timezone", "onMissed", "missedWindow", "webhook", "webhookWhen", "silent", "envFile", "env"] as const;
+
+// webhookURL 是任务的完整 webhook 网址。页面和接口同源,所以接在页面的地址后面(S10)。
+const webhookURL = (path: string) => location.origin + path;
 
 class TaskFormView extends Component<FormProps> {
   static readonly tag = "bugu-task-form";
@@ -156,6 +160,37 @@ class TaskFormView extends Component<FormProps> {
       }
     }
     this.pick({ repeat, cron });
+  }
+
+  // hookFields 是不按时间的触发:webhook 的开关和已开启时的网址,以及监视的路径(S10)。
+  private hookFields() {
+    const f = this.f;
+    const path = this.props.task?.trigger.webhook ? this.props.task.webhook_path : undefined;
+    return [
+      h(
+        "label",
+        { class: "inline" },
+        h("input", { type: "checkbox", checked: f.hook, onchange: (e: Event) => this.change({ hook: (e.target as HTMLInputElement).checked }) }),
+        t("收到 webhook 时运行"),
+      ),
+      f.hook &&
+        Field(
+          {
+            label: t("Webhook 网址"),
+            hint: path
+              ? t("向这个网址 POST 就运行一次,请求体可以在步骤里用 {payload} 读到。拿到网址的人都能触发这个任务;关闭再开启会换一个新网址。")
+              : t("保存后在这里显示网址。"),
+          },
+          path ? h("input", { readonly: true, value: webhookURL(path), onfocus: (e: Event) => (e.target as HTMLInputElement).select() }) : null,
+        ),
+      Field(
+        {
+          label: t("文件变化时运行(可选,每行一个路径)"),
+          hint: t("文件或目录,写绝对路径或以 ~/ 开头,不看以 . 开头的文件。有文件新增、修改、删除,一般半分钟内运行一次;变化的路径可以在步骤里用 {payload} 读到。"),
+        },
+        h("textarea", { rows: 2, value: f.watch, oninput: (e: Event) => this.change({ watch: (e.target as HTMLTextAreaElement).value }), placeholder: "~/inbox" }),
+      ),
+    ];
   }
 
   // scheduleFields 是定时重复的选项:先选重复方式,再按方式给出时间、星期、几号等(S9)。
@@ -291,7 +326,10 @@ class TaskFormView extends Component<FormProps> {
                   h("input", { type: "number", min: 0, step: 1, value: f.jitter, oninput: set("jitter"), placeholder: t("不偏移") }),
                 ),
               )
-            : Field({ label: t("时间") }, h("input", { type: "datetime-local", value: f.at, oninput: set("at") })),
+            : f.trigger === "at"
+              ? Field({ label: t("时间") }, h("input", { type: "datetime-local", value: f.at, oninput: set("at") }))
+              : null,
+          this.hookFields(),
         ),
 
         h(

@@ -56,6 +56,8 @@ type Backend interface {
 	Plan(name string) (api.Plan, error)
 	// UpdateSettings 保存设置并立即生效,返回生效后的设置。
 	UpdateSettings(s api.Settings) (api.Settings, error)
+	// Hook 处理一次 webhook 触发:secret 是网址里的密钥,payload 是请求体,key 是发送方给的幂等标识(S10)。
+	Hook(secret string, payload []byte, key string) (task.Run, error)
 }
 
 // 前端的静态文件。它们不含用户数据,不需要令牌(决策记录 0007)。
@@ -84,6 +86,9 @@ func servePage(w http.ResponseWriter, r *http.Request, name string) {
 
 // maxBody 是请求体的大小上限。任务定义很小,超过即视为误用。
 const maxBody = 1 << 20
+
+// MaxPayload 是 webhook 触发的请求体上限,超过的不运行(S10)。
+const MaxPayload = 64 << 10
 
 // Access 是一个令牌能访问到的程度(决策记录 0015)。两级只是防误操作的分隔:
 // Shared 能建任务,也就能执行任意命令,与 Local 同等信任(决策记录 0019)。
@@ -241,11 +246,37 @@ func New(b Backend, check func(token string) Access) http.Handler {
 			servePage(w, r, name)
 			return
 		}
+		// webhook 触发不带令牌,网址里的密钥就是凭据,只能运行那一个任务(决策记录 0020)。
+		if secret, ok := strings.CutPrefix(r.URL.Path, api.HookPrefix); ok && r.Method == http.MethodPost && secret != "" && !strings.Contains(secret, "/") {
+			hook(w, r, b, secret)
+			return
+		}
 		guarded.ServeHTTP(w, r)
 	})
 }
 
-// guard 在任何处理器之前校验来源和令牌,没有任何路径可以绕过。
+// hook 读取请求体,交给后台运行密钥对应的任务。请求体超过 MaxPayload 时不运行。
+func hook(w http.ResponseWriter, r *http.Request, b Backend, secret string) {
+	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxPayload))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			msg := i18n.Localize(i18n.Errorf("请求体超过 %d KB,没有运行", MaxPayload>>10), RequestLang(r))
+			writeJSON(w, http.StatusRequestEntityTooLarge, api.ErrorResponse{Error: &api.Error{Code: api.CodeInvalid, Message: msg}})
+			return
+		}
+		writeError(w, r, api.Wrap(api.CodeInvalid, i18n.Errorf("读取请求体失败: %v", err)))
+		return
+	}
+	run, err := b.Hook(secret, payload, r.Header.Get(api.KeyHeader))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, api.HookResult{ID: run.ID, Status: run.Status, Trigger: run.Trigger, Note: run.Note})
+}
+
+// guard 在任何处理器之前校验来源和令牌。除了静态文件,只有 webhook 触发不经过它(决策记录 0020)。
 func guard(next http.Handler, check func(string) Access) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 浏览器发起的跨站请求会带上 Origin。只接受与请求目标同源的页面,

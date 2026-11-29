@@ -38,6 +38,8 @@ var usage = i18n.Text{Zh: `bugu:桌面优先的定时任务应用
            [--output-dir <目录> --output-name <文件名模板> [--output-from stdout|task]]
            [--timezone <IANA 时区>] [--on-missed run_once|skip|window [--missed-window <时长>]]
            [--env-file <文件>] [--webhook <地址>|none [--webhook-when on_content|on_result|on_failure|always]]
+           [--hook[=false]]                开启或关闭 webhook 触发,可以代替 --schedule,也可以同时用
+           [--watch <路径>|none]...        监视文件或目录,有变化时运行;可以重复,none 表示不监视
   bugu add <任务> --schedule <cron> --runner <运行器> (--prompt <提示词> | --prompt-file <文件>)
            [--permission read_only|write_cwd|full]  让 AI 命令行执行,默认只读
   bugu add --file <文件>             从 JSON 文件新建任务,- 表示标准输入;多步骤任务用这种方式建
@@ -86,6 +88,8 @@ Usage:
            [--output-dir <dir> --output-name <file name template> [--output-from stdout|task]]
            [--timezone <IANA time zone>] [--on-missed run_once|skip|window [--missed-window <duration>]]
            [--env-file <file>] [--webhook <url>|none [--webhook-when on_content|on_result|on_failure|always]]
+           [--hook[=false]]                turn the webhook trigger on or off; works instead of or alongside --schedule
+           [--watch <path>|none]...        run when a watched file or directory changes; repeatable, none stops watching
   bugu add <task> --schedule <cron> --runner <runner> (--prompt <prompt> | --prompt-file <file>)
            [--permission read_only|write_cwd|full]  Run with an AI CLI, read-only by default
   bugu add --file <file>             Create a task from a JSON file, - for standard input; use this for multi-step tasks
@@ -443,6 +447,15 @@ func (f envFlag) Set(s string) error {
 	return nil
 }
 
+// watchFlag 收集重复给出的 --watch。
+type watchFlag struct{ paths *[]string }
+
+func (f watchFlag) String() string { return "" }
+func (f watchFlag) Set(s string) error {
+	*f.paths = append(*f.paths, s)
+	return nil
+}
+
 // taskFlags 是 add 和 edit 共用的选项。
 type taskFlags struct {
 	fs                                     *flag.FlagSet
@@ -453,6 +466,8 @@ type taskFlags struct {
 	jitter                                 string
 	envFile, webhook, webhookWhen          string
 	runner, prompt, promptFile, permission string
+	hook                                   bool
+	watch                                  []string
 	env                                    envFlag
 }
 
@@ -482,6 +497,8 @@ func newTaskFlags(name string) *taskFlags {
 	f.fs.StringVar(&f.promptFile, "prompt-file", "", "")
 	f.fs.StringVar(&f.permission, "permission", "", "")
 	f.fs.Var(f.env, "env", "")
+	f.fs.BoolVar(&f.hook, "hook", false, "")
+	f.fs.Var(watchFlag{&f.watch}, "watch", "")
 	return f
 }
 
@@ -502,14 +519,24 @@ func (f *taskFlags) apply(t *task.Task) error {
 		return bad(i18n.Errorf("--command 和 --path 只能给一个"))
 	}
 	if given["schedule"] {
-		t.Trigger = task.Trigger{Cron: f.schedule, Jitter: t.Trigger.Jitter} // 换时间时保留随机偏移
+		// 换时间时保留随机偏移、webhook 和监视的路径
+		t.Trigger = task.Trigger{Cron: f.schedule, Jitter: t.Trigger.Jitter, Webhook: t.Trigger.Webhook, Watch: t.Trigger.Watch}
 	}
 	if given["at"] {
 		at, err := parseTime(f.at)
 		if err != nil {
 			return err
 		}
-		t.Trigger = task.Trigger{At: at}
+		t.Trigger = task.Trigger{At: at, Webhook: t.Trigger.Webhook, Watch: t.Trigger.Watch}
+	}
+	if given["hook"] {
+		t.Trigger.Webhook = f.hook
+	}
+	if given["watch"] {
+		t.Trigger.Watch = f.watch
+		if slices.Equal(f.watch, []string{"none"}) {
+			t.Trigger.Watch = nil
+		}
 	}
 	script := given["command"] || given["path"]
 	agent := given["runner"] || given["prompt"] || given["prompt-file"] || given["permission"]
@@ -701,8 +728,8 @@ func addCmd(e *env, args []string) error {
 		return err
 	}
 	if f.file == "" {
-		if t.Trigger == (task.Trigger{}) {
-			return bad(i18n.Errorf("缺少触发方式:用 --schedule 给出 cron 表达式,或用 --at 给出一次性时间点"))
+		if t.Trigger.Cron == "" && t.Trigger.At.IsZero() && !t.Trigger.Webhook && len(t.Trigger.Watch) == 0 {
+			return bad(i18n.Errorf("缺少触发方式:用 --schedule 给出 cron 表达式,用 --at 给出一次性时间点,用 --hook 开启 webhook 触发,或用 --watch 监视文件"))
 		}
 		if len(t.Steps) == 0 {
 			return bad(i18n.Errorf("缺少要执行的内容:用 --command 给出一条命令,用 --path 给出脚本文件,或用 --runner 和 --prompt 交给 AI 命令行"))
@@ -718,6 +745,7 @@ func addCmd(e *env, args []string) error {
 	}
 	return e.show(info, func() {
 		fmt.Fprint(e.stdout, i18n.T("已创建任务 %s,下次运行:%s\n", info.Name, when(info.NextRun)))
+		printHook(e, c, info)
 	})
 }
 
@@ -763,7 +791,15 @@ func editCmd(e *env, args []string) error {
 	}
 	return e.show(info, func() {
 		fmt.Fprint(e.stdout, i18n.T("已修改任务 %s,下次运行:%s\n", info.Name, when(info.NextRun)))
+		printHook(e, c, info)
 	})
+}
+
+// printHook 给出开启了 webhook 触发的任务的完整网址(S10)。网址里有密钥,拿到它就能触发这个任务。
+func printHook(e *env, c *client.Client, info api.TaskInfo) {
+	if info.WebhookPath != "" {
+		fmt.Fprintf(e.stdout, "webhook: %s\n", c.URL(info.WebhookPath))
+	}
 }
 
 func when(t time.Time) string {
@@ -786,13 +822,22 @@ func shortDuration(d time.Duration) string {
 }
 
 func trigger(tr task.Trigger) string {
-	if tr.Cron != "" && tr.Jitter > 0 {
-		return fmt.Sprintf("%s ±%s", tr.Cron, shortDuration(time.Duration(tr.Jitter)))
+	var parts []string
+	switch {
+	case tr.Cron != "" && tr.Jitter > 0:
+		parts = append(parts, fmt.Sprintf("%s ±%s", tr.Cron, shortDuration(time.Duration(tr.Jitter))))
+	case tr.Cron != "":
+		parts = append(parts, tr.Cron)
+	case !tr.At.IsZero():
+		parts = append(parts, i18n.T("一次 %s", when(tr.At)))
 	}
-	if tr.Cron != "" {
-		return tr.Cron
+	if tr.Webhook {
+		parts = append(parts, "webhook")
 	}
-	return i18n.T("一次 %s", when(tr.At))
+	if len(tr.Watch) > 0 {
+		parts = append(parts, i18n.T("文件变化"))
+	}
+	return strings.Join(parts, " + ")
 }
 
 func listCmd(e *env, args []string) error {

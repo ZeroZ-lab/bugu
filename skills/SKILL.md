@@ -18,7 +18,7 @@ bugu 是本机(或一台服务器)上的定时任务后台。你通过 `bugu` �
 ## 建任务的步骤
 
 1. 先看现有的:`bugu list --json`,避免重名。任务名只能用字母、数字、- 和 _,以字母或数字开头,最长 64 个字符,不能用中文。
-2. 时间写成 5 段 cron(分 时 日 月 周),按主机时区;用户没提时区就不要设置。需要别的时区用 `--timezone Asia/Shanghai`。只跑一次用 `--at "2026-11-12 02:00"`。用户希望不要每次都在同一时刻("大约 9 点""随机一点")时加 `--jitter 10m`:每次在原定时间前后 10 分钟内随机触发,`{date}` 等仍按原定时间;偏移要小于相邻两次触发间隔的一半。
+2. 时间写成 5 段 cron(分 时 日 月 周),按主机时区;用户没提时区就不要设置。需要别的时区用 `--timezone Asia/Shanghai`。只跑一次用 `--at "2026-11-12 02:00"`。用户希望不要每次都在同一时刻("大约 9 点""随机一点")时加 `--jitter 10m`:每次在原定时间前后 10 分钟内随机触发,`{date}` 等仍按原定时间;偏移要小于相邻两次触发间隔的一半。用户希望"有事件来时就跑"(GitHub 推送、表单提交等)时加 `--hook`:可以不给 `--schedule`,也可以和它同时用;输出里的 `webhook: <网址>` 交给发送方,向它 POST 就运行一次,请求体在步骤里是 `{payload}`。网址不需要令牌,拿到就能触发,只交给用户指定的发送方。用户希望"有新文件时就处理"时加 `--watch <路径>`(可以重复;绝对路径或以 `~/` 开头,`--watch none` 取消):路径下有文件新增、修改、删除(不看以 `.` 开头的),安静下来后运行一次,`{payload}` 是变化的文件路径,每行一个。任务运行期间的变化不触发,所以步骤应处理整个目录,而不是只看 `{payload}`。
 3. 单步任务用参数建:
    - 一条命令:`bugu add backup --schedule "0 2 * * *" --command "~/bin/backup.sh" --notify on_failure --json`
    - 让 AI 命令行做:`bugu add triage --schedule "0 9 * * 1-5" --runner <运行器> --prompt "列出 {last_run} 之后的新 issue……只读,不要回复。" --json`。可用的运行器看 `bugu runner list --json`。
@@ -37,7 +37,7 @@ bugu 是本机(或一台服务器)上的定时任务后台。你通过 `bugu` �
 }
 ```
 
-   任务的字段:`name`、`trigger`(`{"cron": "…"}` 或 `{"at": "2026-11-12T02:00:00+08:00"}`)、`steps` 必填;可选 `trigger.jitter`(如 `"10m"`)、`cwd`、`env`(`{"名": "值"}`)、`env_file`、`timezone`、`timeout`(如 `"2h"`)、`silent_if`、`on_missed`(`run_once`、`skip`、`window`)和 `missed_window`、`output`(`{"dir": "…", "name": "report-{date}.md", "from": "stdout"}`,`from` 也可以是 `task`)、`notifications`(`[{"channel": "system" 或 "webhook", "when": "…", "url": "webhook 的地址"}]`)。
+   任务的字段:`name`、`trigger`(`{"cron": "…"}`、`{"at": "2026-11-12T02:00:00+08:00"}` 、`{"webhook": true}` 或 `{"watch": ["~/inbox"]}`,`webhook` 和 `watch` 可以单独写,也可以和前两种之一同时写)、`steps` 必填;可选 `trigger.jitter`(如 `"10m"`)、`cwd`、`env`(`{"名": "值"}`)、`env_file`、`timezone`、`timeout`(如 `"2h"`)、`silent_if`、`on_missed`(`run_once`、`skip`、`window`)和 `missed_window`、`output`(`{"dir": "…", "name": "report-{date}.md", "from": "stdout"}`,`from` 也可以是 `task`)、`notifications`(`[{"channel": "system" 或 "webhook", "when": "…", "url": "webhook 的地址"}]`)。
 
    步骤的字段:`name`(供 `{steps.<名字>.output}` 引用)、`type`、`timeout`,再按 `type` 填一项:
    - `"type": "script"`:`"script": {"command": "…"}`(用 `/bin/sh -c` 执行)或 `"script": {"path": "脚本文件"}`
@@ -49,8 +49,8 @@ bugu 是本机(或一台服务器)上的定时任务后台。你通过 `bugu` �
 
 ## 写任务时的要点
 
-- 模板变量:`{date}`(`2026-11-12`)、`{time}`(`09:00:00`)、`{datetime}`、`{last_run}`(上次成功运行的时间,这两个是 RFC 3339,如 `2026-11-12T09:00:00+08:00`)、`{task_name}`、`{run_dir}`(本次的存档目录)、`{state_dir}`(跨次保留的目录,用来记"看过什么")、`{prev}`(上一步的输出)、`{steps.<步骤名>.output}`、`{output_file}`。时间都按任务的时区。
-- 不认识的花括号原样保留,命令里可以照常写 `${var}`、awk 的 `{print NR}` 和 JSON。命令里的 `{prev}` 等步骤输出会安全地代入,其中的引号、`$`、`;` 不会被 shell 解释。
+- 模板变量:`{date}`(`2026-11-12`)、`{time}`(`09:00:00`)、`{datetime}`、`{last_run}`(上次成功运行的时间,这两个是 RFC 3339,如 `2026-11-12T09:00:00+08:00`)、`{task_name}`、`{run_dir}`(本次的存档目录)、`{state_dir}`(跨次保留的目录,用来记"看过什么")、`{prev}`(上一步的输出)、`{steps.<步骤名>.output}`、`{output_file}`、`{payload}`(webhook 触发时的请求体,文件变化触发时的变化路径,其他时候为空)。时间都按任务的时区。
+- 不认识的花括号原样保留,命令里可以照常写 `${var}`、awk 的 `{print NR}` 和 JSON。命令里的 `{prev}`、`{payload}` 等会安全地代入,其中的引号、`$`、`;` 不会被 shell 解释。
 - 没有设置工作目录(`--cwd`)时,任务在自己的状态目录里运行。
 - 从第二步起,每一步的标准输入是上一步的输出,脚本可以直接 `cat` 读取;AI 命令行步骤的提示词没有引用任何步骤的输出时,上一步的输出会自动附在提示词后面。
 - `{last_run}` 是上次成功运行的开始时间,第一次运行时是任务的创建时间。要精确记住处理到哪里(比如最后看过的提交),在 `{state_dir}` 里写个文件。

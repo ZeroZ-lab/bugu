@@ -2,6 +2,7 @@ package task
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -67,6 +68,59 @@ func TestT1S1S2Validate(t *testing.T) {
 			t.Errorf("%s: err=%v,期望通过=%v", tt.name, err, tt.ok)
 		}
 	}
+}
+
+// S10: webhook 触发可以单独用,也可以和 cron 或一次性时间点并存;cron 和一次性时间点仍然二选一。
+func TestS10ValidateWebhookTrigger(t *testing.T) {
+	at := time.Date(2026, 11, 12, 2, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		tr   Trigger
+		ok   bool
+	}{
+		{"只有 webhook", Trigger{Webhook: true}, true},
+		{"cron 加 webhook", Trigger{Cron: "0 2 * * *", Webhook: true}, true},
+		{"一次性加 webhook", Trigger{At: at, Webhook: true}, true},
+		{"三种都填", Trigger{Cron: "0 2 * * *", At: at, Webhook: true}, false},
+		{"只有 webhook 却设了随机偏移", Trigger{Webhook: true, Jitter: Duration(time.Minute)}, false},
+	}
+	for _, tt := range tests {
+		if err := Validate(Task{Name: "hook", Trigger: tt.tr}); (err == nil) != tt.ok {
+			t.Errorf("%s: err=%v,期望通过=%v", tt.name, err, tt.ok)
+		}
+	}
+}
+
+// S10: 文件变化触发可以单独用,也可以和定时、webhook 并存;路径要是绝对路径或以 ~/ 开头。
+func TestS10ValidateWatchTrigger(t *testing.T) {
+	tests := []struct {
+		name string
+		tr   Trigger
+		ok   bool
+	}{
+		{"只监视文件", Trigger{Watch: []string{"/tmp/inbox"}}, true},
+		{"cron 加监视", Trigger{Cron: "0 2 * * *", Watch: []string{"~/notes"}}, true},
+		{"webhook 加监视", Trigger{Webhook: true, Watch: []string{"~"}}, true},
+		{"相对路径", Trigger{Watch: []string{"notes"}}, false},
+		{"空路径", Trigger{Watch: []string{""}}, false},
+		{"别人的家目录", Trigger{Watch: []string{"~bob/notes"}}, false},
+		{"重复的路径", Trigger{Watch: []string{"/a", "/a"}}, false},
+		{"太多路径", Trigger{Watch: make21()}, false},
+		{"空列表不算触发方式", Trigger{Watch: []string{}}, false},
+	}
+	for _, tt := range tests {
+		if err := Validate(Task{Name: "watch", Trigger: tt.tr}); (err == nil) != tt.ok {
+			t.Errorf("%s: err=%v,期望通过=%v", tt.name, err, tt.ok)
+		}
+	}
+}
+
+func make21() []string {
+	var paths []string
+	for i := range 21 {
+		paths = append(paths, fmt.Sprintf("/data/%d", i))
+	}
+	return paths
 }
 
 // N2: 通知设置只接受已支持的渠道和时机。

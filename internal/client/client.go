@@ -29,6 +29,9 @@ type Client struct {
 	http  *http.Client
 }
 
+// URL 返回后台上某个不在接口前缀之下的路径的完整网址,如 webhook 触发的网址。
+func (c *Client) URL(path string) string { return strings.TrimSuffix(c.base, api.Prefix) + path }
+
 // New 返回连接指定后台的客户端。addr 可以是 "主机:端口",也可以带 http:// 或 https://。
 func New(addr, token string) *Client {
 	if !strings.Contains(addr, "://") {

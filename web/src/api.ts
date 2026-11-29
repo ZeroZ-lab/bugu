@@ -8,6 +8,8 @@ export interface Trigger {
   cron?: string;
   at?: string;
   jitter?: string; // 随机偏移的范围,如 "10m"(S12)
+  webhook?: boolean; // 向任务的 webhook 网址 POST 时运行(S10)
+  watch?: string[]; // 监视的文件或目录,有变化时运行(S10)
 }
 
 export interface ScriptStep {
@@ -55,6 +57,7 @@ export interface Task {
   running?: boolean;
   next_run?: string;
   last_run?: Run; // 最近一次已经结束的运行,由后台填写
+  webhook_path?: string; // 开启 webhook 触发时的网址路径,由后台填写(S10)
   [field: string]: unknown;
 }
 

@@ -13,6 +13,7 @@ The name comes from the cuckoo (布谷, *bùgǔ*), the bird that calls out the h
 - **Desktop app, web panel and CLI**: the desktop app lives in the menu bar; all three talk to the same daemon.
 - **Scripts and AI CLIs**: run a command, a script file, an AI CLI with a prompt, or several of them as steps that pass output along.
 - **Schedules without cron**: pick "weekdays at 09:00" from a form, or type a cron expression. Each run can start at a random offset around the set time.
+- **Webhook and file triggers**: a task can also run when something POSTs to its own secret URL, or when files in a watched folder change. Steps read the request body or the changed paths as `{payload}`.
 - **Results in one place**: every run lands in an inbox with Markdown output rendered. Optional system notifications and webhooks.
 - **Safe by default**: AI CLIs run read-only unless you allow more. Secrets from env files are hidden in output, logs and notifications.
 - **Remote hosts**: manage a Bugu running on a server from your own computer, with a separate token for each machine.
@@ -84,6 +85,10 @@ bin/bugu host add nas https://bugu.example.com --token -   # on your computer: r
 bin/bugu --host nas list      # run commands against it; its panel also opens from the app's settings page
 bin/bugu doctor               # check the environment
 ```
+
+`bugu add <task> --hook ...` (or the "Run when a webhook arrives" box in the form) gives the task a URL like `http://127.0.0.1:7377/hooks/<secret>`. It needs no token: anyone with the URL can run that task once per POST, with the request body (up to 64 KB) as `{payload}`. Turn the webhook off and on again to get a new URL. To receive webhooks from outside, forward `/hooks/` through the same reverse proxy.
+
+`bugu add <task> --watch ~/inbox ...` (repeatable, or "Run when files change" in the form) runs the task when a file under that path is added, changed or removed (files and folders starting with `.` are ignored). The daemon checks every 15 seconds and waits for changes to settle, so a run starts within about half a minute. Steps get the changed paths, one per line, as `{payload}`. Changes made while the task is running, paused, or while the daemon is stopped do not trigger it.
 
 A token lets its holder create tasks, and so run any command on that host as you; give tokens only to machines you trust. The daemon only listens on `127.0.0.1:7377`. To reach a server from another machine, put an HTTPS reverse proxy in front of it, or start it with `bugu serve --listen <address>` on a private network.
 
