@@ -58,6 +58,7 @@ export interface Task {
   next_run?: string;
   last_run?: Run; // 最近一次已经结束的运行,由后台填写
   webhook_path?: string; // 开启 webhook 触发时的网址路径,由后台填写(S10)
+  watch_error?: string; // 文件监视暂停的原因,由后台填写;正常时没有(S10)
   [field: string]: unknown;
 }
 

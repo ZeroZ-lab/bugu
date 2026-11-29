@@ -35,6 +35,8 @@ type TaskInfo struct {
 	LastRun *task.Run `json:"last_run,omitempty"` // 最近一次已经结束的运行;还没有时为空。
 	// WebhookPath 是开启了 webhook 触发的任务的网址路径,形如 /hooks/<密钥>,接在后台的地址后面(S10)。
 	WebhookPath string `json:"webhook_path,omitempty"`
+	// WatchError 说明文件监视为什么暂停了,比如路径读不了或文件太多;正常时为空(S10)。
+	WatchError string `json:"watch_error,omitempty"`
 }
 
 // HookResult 是 webhook 触发的响应。网址只能触发、不能读数据,所以只有编号、状态、来源和说明,

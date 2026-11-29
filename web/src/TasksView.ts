@@ -51,7 +51,13 @@ export class TasksView extends Component<Props> {
       "tr",
       { key: task.name },
       h("td", { class: "mono name", title: task.name }, task.name),
-      h("td", { class: "time sched", title: task.trigger.cron }, describeTrigger(task.trigger)),
+      h(
+        "td",
+        { class: "time sched", title: task.trigger.cron },
+        describeTrigger(task.trigger),
+        // 文件监视暂停了(路径读不了、文件太多),任务不会因文件变化而运行,在列表里就要看得出来。
+        task.watch_error && h("span", { class: "warn-text", title: task.watch_error }, " · " + t("监视暂停")),
+      ),
       h("td", { class: "state" }, task.running ? Mark("spin ink", t("运行中")) : task.paused ? Mark("ring quiet", t("已暂停")) : Mark("ring", t("等待"))),
       // 上次结果:失败的任务在列表里就能看出来;点它打开那次运行。
       h(

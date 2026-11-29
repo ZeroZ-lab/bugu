@@ -517,3 +517,41 @@ func TestS10WatchFlag(t *testing.T) {
 	fails(t, 1, "绝对路径", "add", "rel", "--watch", "notes", "--command", "true")
 	fails(t, 2, "--watch", "add", "none", "--command", "true")
 }
+
+// S10: --schedule none 去掉定时(连同随机偏移和一次性时间点),只留 webhook 和文件监视;
+// 一个触发方式都不剩时报错。
+func TestS10ScheduleNone(t *testing.T) {
+	backend(t)
+	ok(t, "add", "s", "--schedule", "0 9 * * *", "--jitter", "5m", "--watch", "/data/in", "--command", "true")
+	ok(t, "edit", "s", "--schedule", "none")
+	show := ok(t, "show", "s")
+	if strings.Contains(show, "cron") || strings.Contains(show, "jitter") || !strings.Contains(show, `"/data/in"`) {
+		t.Fatalf("--schedule none 之后:\n%s", show)
+	}
+	if list := ok(t, "list"); !strings.Contains(list, "文件变化") {
+		t.Fatalf("list:\n%s", list)
+	}
+	ok(t, "add", "c", "--schedule", "0 9 * * *", "--command", "true")
+	fails(t, 1, "缺少触发方式", "edit", "c", "--schedule", "none")
+	fails(t, 2, "--jitter", "edit", "s", "--schedule", "none", "--jitter", "5m")
+}
+
+// S10: 监视的目录读不了时,list 的触发列说明监视暂停,--json 里有 watch_error。
+func TestS10ListShowsWatchError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root 读得了权限为 0 的目录")
+	}
+	backend(t)
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	ok(t, "add", "w", "--watch", dir, "--command", "true")
+	if list := ok(t, "list"); !strings.Contains(list, "文件变化(监视暂停:") {
+		t.Fatalf("list:\n%s", list)
+	}
+	if list := ok(t, "list", "--json"); !strings.Contains(list, `"watch_error"`) {
+		t.Fatalf("list --json:\n%s", list)
+	}
+}

@@ -32,7 +32,7 @@ var usage = i18n.Text{Zh: `bugu:桌面优先的定时任务应用
 用法:
   bugu app                           打开桌面应用(菜单栏图标加主窗口),同时承载后台
   bugu serve [--listen 地址]         只启动后台,没有界面(默认只监听本机)
-  bugu add <任务> --schedule <cron> (--command <命令> | --path <脚本>)
+  bugu add <任务> --schedule <cron>|none (--command <命令> | --path <脚本>)
            [--at <时间>] [--jitter <时长>] [--cwd <目录>] [--env 名=值]... [--timeout <时长>]
            [--notify on_content|on_result|on_failure|always|none] [--silent-if <标记>]
            [--output-dir <目录> --output-name <文件名模板> [--output-from stdout|task]]
@@ -82,7 +82,7 @@ var usage = i18n.Text{Zh: `bugu:桌面优先的定时任务应用
 Usage:
   bugu app                           Open the desktop app (menu bar icon and main window), which also hosts the backend
   bugu serve [--listen addr]         Start only the backend, without a UI (listens on this machine only by default)
-  bugu add <task> --schedule <cron> (--command <cmd> | --path <script>)
+  bugu add <task> --schedule <cron>|none (--command <cmd> | --path <script>)
            [--at <time>] [--jitter <duration>] [--cwd <dir>] [--env NAME=VALUE]... [--timeout <duration>]
            [--notify on_content|on_result|on_failure|always|none] [--silent-if <marker>]
            [--output-dir <dir> --output-name <file name template> [--output-from stdout|task]]
@@ -518,7 +518,12 @@ func (f *taskFlags) apply(t *task.Task) error {
 	if given["command"] && given["path"] {
 		return bad(i18n.Errorf("--command 和 --path 只能给一个"))
 	}
-	if given["schedule"] {
+	if given["schedule"] && f.schedule == "none" {
+		if given["jitter"] {
+			return bad(i18n.Errorf("--schedule none 去掉了定时,不能再给 --jitter"))
+		}
+		t.Trigger = task.Trigger{Webhook: t.Trigger.Webhook, Watch: t.Trigger.Watch} // 只留不按时间的触发
+	} else if given["schedule"] {
 		// 换时间时保留随机偏移、webhook 和监视的路径
 		t.Trigger = task.Trigger{Cron: f.schedule, Jitter: t.Trigger.Jitter, Webhook: t.Trigger.Webhook, Watch: t.Trigger.Watch}
 	}
@@ -870,7 +875,11 @@ func listCmd(e *env, args []string) error {
 		case t.Paused:
 			state = "paused"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", t.Name, state, when(t.NextRun), trigger(t.Trigger))
+		tr := trigger(t.Trigger)
+		if t.WatchError != "" {
+			tr += i18n.T("(监视暂停:%s)", t.WatchError)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", t.Name, state, when(t.NextRun), tr)
 	}
 	return w.Flush()
 }

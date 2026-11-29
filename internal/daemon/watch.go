@@ -38,7 +38,7 @@ type watchState struct {
 	base    map[string]stamp // nil 表示还没有取到基准
 	pending map[string]bool  // 已经发现、还没运行的变化
 	last    time.Time        // 最后一次发现变化的时间
-	err     string           // 上一次记进日志的错误,同样的错误不重复记
+	err     string           // 最近一次查看出错的原因,正常时为空;接口的 watch_error 和日志去重都用它
 	runs    int              // 运行结束取基准的次数;锁外查看期间它变了,那次查看的结果作废
 }
 

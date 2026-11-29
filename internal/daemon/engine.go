@@ -551,6 +551,9 @@ func (e *engine) info(t task.Task, last map[string]*task.Run) api.TaskInfo {
 	if secret := e.hooks[t.Name]; t.Trigger.Webhook && secret != "" {
 		i.WebhookPath = api.HookPrefix + secret
 	}
+	if ws := e.watches[t.Name]; ws != nil {
+		i.WatchError = ws.err
+	}
 	if !t.Paused {
 		o, _ := schedule.NextOccurrence(t.Trigger, t.Name, t.In(e.clock.Now()))
 		i.NextRun = o.At // 设置了随机偏移时就是实际会触发的时间

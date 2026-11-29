@@ -159,7 +159,7 @@ func TestS10WatchIgnoresOwnWritesAndPausedChanges(t *testing.T) {
 	}
 }
 
-// S10: 目录里的文件太多时不监视,也不运行;日志说明原因,而且不在每次评估时重复。
+// S10: 目录里的文件太多时不监视,也不运行;日志和任务信息说明原因,日志不在每次评估时重复。
 func TestS10WatchTooManyFiles(t *testing.T) {
 	old := maxWatchFiles
 	maxWatchFiles = 3
@@ -189,6 +189,9 @@ func TestS10WatchTooManyFiles(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("日志应只说一次,实际 %d 条: %q", count, logged)
 	}
+	if info, _ := d.engine.Task("big"); !strings.Contains(info.WatchError, "3") {
+		t.Fatalf("任务信息里应说明监视暂停的原因,watch_error=%q", info.WatchError)
+	}
 
 	// 文件数降回上限以内后自动恢复:这次查看只取基准,之后的变化照常触发。
 	for _, n := range []string{"4", "5"} {
@@ -200,6 +203,9 @@ func TestS10WatchTooManyFiles(t *testing.T) {
 	poll(d, f)
 	if n := len(runs(t, d, "big")); n != 1 {
 		t.Fatalf("恢复后应运行一次,实际 %d 次", n)
+	}
+	if info, _ := d.engine.Task("big"); info.WatchError != "" {
+		t.Fatalf("恢复后 watch_error 应为空,实际 %q", info.WatchError)
 	}
 }
 
@@ -322,5 +328,37 @@ func TestS10WatchPayloadLimit(t *testing.T) {
 	lines := strings.Split(string(payloadOf(paths)), "\n")
 	if len(lines) != maxPayloadPaths+1 || lines[maxPayloadPaths-1] != "/d/0999" || !strings.Contains(lines[maxPayloadPaths], "5") {
 		t.Fatalf("共 %d 行,最后两行 %q", len(lines), lines[len(lines)-2:])
+	}
+}
+
+// S10: 监视的目录读不了时不运行,任务信息里说明原因;能读之后恢复,原因清空。
+func TestS10WatchUnreadableRootShowsError(t *testing.T) {
+	f := clock.NewFake(epoch)
+	d := quiet(t, f)
+	if os.Geteuid() == 0 {
+		t.Skip("root 读得了权限为 0 的目录")
+	}
+	dir := t.TempDir()
+	watcher(t, d, "w", dir)
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	poll(d, f)
+	if info, _ := d.engine.Task("w"); info.WatchError == "" {
+		t.Fatal("目录读不了时 watch_error 应说明原因")
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	poll(d, f)
+	if info, _ := d.engine.Task("w"); info.WatchError != "" {
+		t.Fatalf("能读之后 watch_error 应清空,实际 %q", info.WatchError)
+	}
+	write(t, filepath.Join(dir, "a"), "1")
+	poll(d, f)
+	poll(d, f)
+	if n := len(runs(t, d, "w")); n != 1 {
+		t.Fatalf("恢复后的变化应运行一次,实际 %d 次", n)
 	}
 }

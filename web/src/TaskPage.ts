@@ -190,6 +190,7 @@ class TaskFormView extends Component<FormProps> {
         },
         h("textarea", { rows: 2, value: f.watch, oninput: (e: Event) => this.change({ watch: (e.target as HTMLTextAreaElement).value }), placeholder: "~/inbox" }),
       ),
+      this.props.task?.watch_error && h("p", { class: "warn-text", role: "status" }, t("文件监视暂停了:{error}", { error: this.props.task.watch_error })),
     ];
   }
 

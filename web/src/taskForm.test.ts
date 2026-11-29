@@ -306,6 +306,11 @@ describe("S10 文件变化触发", () => {
     expect(() => taskFromForm({ ...f, watch: "  " }, null, runners)).toThrow("监视");
   });
 
+  it("后台填写的监视错误不带回去", () => {
+    const out = taskFromForm(formFromTask({ ...watched, watch_error: "读不了" }, runners), { ...watched, watch_error: "读不了" }, runners);
+    expect(out).not.toHaveProperty("watch_error");
+  });
+
   it("清空后触发里没有 watch", () => {
     const f = { ...formFromTask(watched, runners), watch: "" };
     expect(taskFromForm(f, watched, runners).trigger).toEqual({ cron: "0 9 * * *" });

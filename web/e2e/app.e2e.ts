@@ -1,5 +1,5 @@
 // 网页前端的主要流程,对真实后台运行。只用脚本任务,不调用任何 AI 命令行。
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -508,6 +508,29 @@ test("S10:表单里填写监视的路径,不按时间运行,列表显示文件�
   await expect(row(page, name)).toContainText("文件变化");
   const task = await (await request.get(`${base()}/api/v1/tasks/${name}`, { headers: auth() })).json();
   expect(task.trigger).toEqual({ watch: ["~/Downloads/inbox", "/tmp/bugu-e2e"] });
+});
+
+test("S10:监视的目录读不了时,列表和编辑页说明监视暂停", async ({ page, request }) => {
+  test.skip(process.getuid?.() === 0, "root 读得了权限为 0 的目录");
+  const name = n("watch-error");
+  const dir = mkdtempSync(join(tmpdir(), "bugu-watch-"));
+  chmodSync(dir, 0);
+  try {
+    const resp = await request.post(base() + "/api/v1/tasks", {
+      headers: auth(),
+      data: { name, trigger: { watch: [dir] }, steps: [{ type: "script", script: { command: "true" } }] },
+    });
+    expect(resp.ok(), await resp.text()).toBe(true);
+    await openApp(page);
+    await expect(row(page, name)).toContainText("文件变化 · 监视暂停");
+    await row(page, name).getByRole("button", { name: "编辑" }).click();
+    const form = taskForm(page);
+    await expect(form.getByRole("status")).toContainText("文件监视暂停了");
+    await form.getByRole("button", { name: "保存" }).click();
+    await expect(form).toBeHidden();
+  } finally {
+    chmodSync(dir, 0o755);
+  }
 });
 
 test("时区、补跑和 webhook:表单保存,运行详情显示投递情况", async ({ page, request }) => {

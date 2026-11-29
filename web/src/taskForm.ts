@@ -175,6 +175,7 @@ export function taskFromForm(f: TaskForm, editing: Task | null, runners: Runner[
   delete out.running;
   delete out.last_run;
   delete out.webhook_path;
+  delete out.watch_error;
   const watch = f.watch.split("\n").map((l) => l.trim()).filter(Boolean);
 
   if (f.trigger === "cron") {
