@@ -520,6 +520,8 @@ webhook 触发(S10 的 webhook 部分,[决策记录 0020](adr/0020-webhook-trigg
 
 运行中任务的实时输出(G6)已实现:运行详情在运行中每秒更新,正在执行的那一步显示到目前为止的输出(每路最多最后 64 KB),停在底部时跟着滚到最新;命令行的 `bugu logs` 对运行中的运行同样给出已有的输出。
 
+服务器上的安装(第 9 章"分发"的 Homebrew 部分)已实现:`make release` 生成 Linux 和 macOS(amd64、arm64)的无界面构建压缩包、校验和与 Homebrew 公式,压缩包随 GitHub Release 发布,公式放在 `ZeroZ-lab/homebrew-tap`,用 `brew install zeroz-lab/tap/bugu` 安装。macOS 应用包也随 Release 发布,只做了本机签名。没有包含的:安装脚本、macOS 应用的 Homebrew cask。
+
 验收期间用 dogfood 的方式使用,流程见 `.claude/skills/dogfood/`。第一次 dogfood 发现电脑短暂唤醒时立即补跑、网络还没恢复导致失败,已改为醒来后连续醒着两分钟再补跑([决策记录 0016](adr/0016-catch-up-after-wake.md))。
 
 界面语言(G15,[决策记录 0014](adr/0014-interface-languages.md))和设置页(G16)已实现,不属于某个里程碑:网页、应用窗口、菜单栏、系统通知、命令行和后台的错误信息都有中文和英文;语言默认跟随系统,可以在设置页或用 `bugu language` 设置,命令行自己用 `--lang` 或环境变量。人工验收过的:切换语言后菜单栏菜单、退出确认对话框和窗口标题随之改变。

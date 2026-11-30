@@ -26,7 +26,7 @@ bugu add / list / run / …          bugu serve
 
 前端源码在 `web/`,用 TypeScript 编写,Vite 构建,没有运行时的第三方依赖:页面由原生的自定义元素组成,`web/src/dom.ts` 是手写的渲染辅助([ADR 0017](adr/0017-web-components-no-framework.md))。构建产物 `index.html`、`app.js`、`style.css` 写进 `internal/server/static/` 并提交进仓库,编译时嵌入程序,由后台在同一端口提供,所以构建程序不需要 Node([ADR 0010](adr/0010-web-react-vite.md))。`web/src/api.ts` 是接口客户端,`taskForm.ts` 是表单与任务定义之间的转换,`mdparse.ts` 和 `Markdown.ts` 把结果按 Markdown 显示(只生成元素,不插入 HTML),`ui/` 是共用组件,其余是页面上的自定义元素。新建和修改任务是单独的页面,地址是 `#/new` 和 `#/edit/<任务名>`,与 `#token=` 这类参数片段区分开。`web/e2e/` 是浏览器测试:用构建好的程序起一个临时数据目录、随机端口的后台,在 Chromium 里走主要流程。前端只通过 JSON 接口工作,所以浏览器和应用窗口里是同一份。这三个静态文件不需要令牌;令牌由桌面外壳放在网址片段里交给页面,或由用户在页面上粘贴([ADR 0007](adr/0007-static-pages-without-token.md))。
 
-桌面外壳 `gui` 是全项目唯一引用桌面框架 MyGo 的包,只做开窗口、菜单栏图标、系统通知、开机自启和退出前确认。用 `headless` 构建标签编译时不包含它和框架(`make build-headless`)。`make app` 把程序打成应用包,配置在 `mygo.json`。
+桌面外壳 `gui` 是全项目唯一引用桌面框架 MyGo 的包,只做开窗口、菜单栏图标、系统通知、开机自启和退出前确认。用 `headless` 构建标签编译时不包含它和框架(`make build-headless`)。`make app` 把程序打成应用包,配置在 `mygo.json`;`make release` 把无界面构建打成发布用的压缩包和 Homebrew 公式。
 
 运行结束后,`notify` 按任务的通知设置决定要不要通知、内容是什么。每条该发的通知先在运行目录里建一条投递记录,再投递:系统通知通过 `daemon.Options.Notify` 交给承载后台的外壳去显示,`bugu serve` 没有外壳,系统通知记为未发出;webhook 由 `deliver` 发送,失败按间隔重试,后台重启后接着发([ADR 0013](adr/0013-webhook-delivery.md))。投递失败只重试投递,不重跑任务。
 
