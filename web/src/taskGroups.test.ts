@@ -32,6 +32,20 @@ describe("groupByDir", () => {
     ]);
   });
 
+  it("同一目录多写了斜杠也归在一组", () => {
+    expect(shape([task("a", "/w/app"), task("b", "/w//app/"), task("c", "/x/app")])).toEqual([
+      ["w/app", ["a", "b"]],
+      ["x/app", ["c"]],
+    ]);
+  });
+
+  it("各段相同、写法不同的目录用完整写法作组名", () => {
+    expect(shape([task("a", "/w/app"), task("b", "w/app")])).toEqual([
+      ["/w/app", ["a"]],
+      ["w/app", ["b"]],
+    ]);
+  });
+
   it("根目录和相对目录也有组名", () => {
     expect(shape([task("a", "/"), task("b", "scripts")])).toEqual([
       ["/", ["a"]],

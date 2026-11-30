@@ -3,11 +3,16 @@
 
 export interface TaskGroup<T> {
   key: string; // 规整后的目录,没有目录时为空串
-  label: string; // 组名:目录的最后一段,重名时多带一段上级目录
+  label: string; // 组名:目录的最后一段,重名时多带一段上级目录,分不开时用完整写法
   tasks: T[];
 }
 
-const trimDir = (dir: string | undefined) => (dir ?? "").trim().replace(/(.)\/+$/, "$1");
+// 多写的斜杠不算另一个目录:/w//app/ 和 /w/app 是同一组。
+const trimDir = (dir: string | undefined) =>
+  (dir ?? "")
+    .trim()
+    .replace(/\/+/g, "/")
+    .replace(/(.)\/$/, "$1");
 
 const tail = (dir: string, n: number) => dir.split("/").filter(Boolean).slice(-n).join("/") || dir;
 
@@ -22,11 +27,14 @@ export function groupByDir<T extends { cwd?: string }>(tasks: T[]): TaskGroup<T>
   }
   const keys = [...byKey.keys()].filter(Boolean);
   // 组名先取最后一段;和别的组重名就逐段往上加,直到分得开。
+  // 段都加完还重名(/w/app 和 w/app),就用完整写法。
   const label = (key: string) => {
-    for (let n = 1; ; n++) {
+    const depth = key.split("/").filter(Boolean).length;
+    for (let n = 1; n <= depth; n++) {
       const mine = tail(key, n);
       if (mine === key || !keys.some((k) => k !== key && tail(k, n) === mine)) return mine;
     }
+    return key;
   };
   const groups = keys.map((key) => ({ key, label: label(key), tasks: byKey.get(key)! }));
   groups.sort((a, b) => a.label.localeCompare(b.label) || a.key.localeCompare(b.key));
