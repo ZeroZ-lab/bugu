@@ -21,7 +21,7 @@ The name comes from the cuckoo (布谷, *bùgǔ*), the bird that calls out the h
 ## Requirements
 
 - macOS or Linux. The desktop app is macOS only; on Linux, use the web panel and the CLI.
-- Go 1.27.3 or later to build. There are no prebuilt binaries yet.
+- Prebuilt downloads are on the [releases page](https://github.com/ZeroZ-lab/bugu/releases): the macOS app, and command-line archives without the desktop app for Linux and macOS. Building from source needs Go 1.27.3 or later.
 - For AI tasks, the AI CLI itself (Claude Code, Codex, Pi or another), installed and signed in. Bugu only starts it.
 
 ## Build
@@ -30,6 +30,7 @@ The name comes from the cuckoo (布谷, *bùgǔ*), the bird that calls out the h
 make build            # bin/bugu
 make build-headless   # bin/bugu-headless, without the desktop app, for servers and containers
 make app              # the macOS app bundle in dist/
+make release          # command-line archives, checksums and the Homebrew formula in dist/release/
 ```
 
 `make app` signs the bundle for this machine only; other Macs will block it unless you configure a Developer ID. System notifications only appear from the packaged app.
@@ -76,6 +77,13 @@ To let your own AI agent create tasks, save the output of `bin/bugu skill --lang
 ![New task form](docs/images/en/new-task.png)
 
 ### Servers and remote hosts
+
+On a server, install the command line without the desktop app through Homebrew (Linux or macOS), or unpack a `bugu-<version>-linux-<arch>.tar.gz` from the releases page:
+
+```sh
+brew install zeroz-lab/tap/bugu
+bugu daemon install           # then, on Linux: loginctl enable-linger $USER
+```
 
 ```sh
 bin/bugu daemon install       # run the daemon as a system service (launchd on macOS, systemd on Linux)

@@ -4,7 +4,7 @@ export CGO_ENABLED = 0
 # 版本号只写在 mygo.json:应用包的 Info.plist 和程序里显示的版本都取它。传 VERSION=… 可以覆盖。
 VERSION ?= $(shell sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' mygo.json)
 
-.PHONY: build build-headless app test fmt check fmt-check vet cross web web-dev web-check web-e2e
+.PHONY: build build-headless app release test fmt check fmt-check vet cross web web-dev web-check web-e2e
 
 build:
 	go build -ldflags "-X main.version=$(VERSION)" -o bin/bugu .
@@ -18,6 +18,21 @@ build-headless:
 MYGO_VERSION = $(shell go list -m -f '{{.Version}}' github.com/egoist/mygo)
 app:
 	MYGO_LDFLAGS="-X main.version=$(VERSION)" go run github.com/egoist/mygo/cmd/mygo@$(MYGO_VERSION) build -skip-dmg
+
+# 发布用的命令行压缩包和 Homebrew 公式,写到 dist/release/。无界面构建,每个系统和架构一个包,
+# 外加校验和;公式按校验和生成,发布后复制到 ZeroZ-lab/homebrew-tap 仓库的 Formula/bugu.rb。
+RELEASE_TARGETS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
+release:
+	rm -rf dist/release && mkdir -p dist/release
+	@set -e; for t in $(RELEASE_TARGETS); do \
+		os=$${t%/*}; arch=$${t#*/}; d="$$(mktemp -d)"; \
+		GOOS=$$os GOARCH=$$arch go build -tags headless -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o "$$d/bugu" .; \
+		cp LICENSE "$$d/"; \
+		tar -C "$$d" -czf "dist/release/bugu-$(VERSION)-$$os-$$arch.tar.gz" bugu LICENSE; \
+		rm -rf "$$d"; \
+	done
+	cd dist/release && shasum -a 256 *.tar.gz > checksums.txt
+	scripts/brew-formula.sh $(VERSION) dist/release/checksums.txt > dist/release/bugu.rb
 
 test:
 	go test ./...

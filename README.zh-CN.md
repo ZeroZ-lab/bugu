@@ -21,7 +21,7 @@
 ## 运行环境
 
 - macOS 或 Linux。桌面应用只支持 macOS;Linux 上用网页面板和命令行。
-- 构建需要 Go 1.27.3 或更高版本。暂时没有预编译的安装包。
+- 预编译的安装包在 [Releases 页面](https://github.com/ZeroZ-lab/bugu/releases):macOS 应用,以及不含桌面应用的 Linux 和 macOS 命令行压缩包。从源码构建需要 Go 1.27.3 或更高版本。
 - AI 任务需要先装好对应的 AI 命令行(Claude Code、Codex、Pi 或其他)并登录。布谷只负责启动它。
 
 ## 构建
@@ -30,6 +30,7 @@
 make build            # bin/bugu
 make build-headless   # bin/bugu-headless,不含桌面应用,用于服务器和容器
 make app              # dist/ 里的 macOS 应用包
+make release          # dist/release/ 里的命令行压缩包、校验和与 Homebrew 公式
 ```
 
 `make app` 只做本机签名,发到别的 Mac 上会被系统拦截,除非配置了 Developer ID。系统通知只有打包后的应用才能显示。
@@ -76,6 +77,13 @@ AI 命令行默认只读。任务确实需要修改文件时,加 `--permission w
 ![新建任务](docs/images/zh/new-task.png)
 
 ### 服务器和远程主机
+
+服务器上用 Homebrew(Linux 或 macOS)安装不含桌面应用的命令行,或者从 Releases 页面下载 `bugu-<版本>-linux-<架构>.tar.gz` 解压:
+
+```sh
+brew install zeroz-lab/tap/bugu
+bugu daemon install           # Linux 上接着执行 loginctl enable-linger $USER
+```
 
 ```sh
 bin/bugu daemon install       # 把后台装成系统服务(macOS 用 launchd,Linux 用 systemd)
