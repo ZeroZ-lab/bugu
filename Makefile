@@ -1,7 +1,8 @@
 # 决策记录 0002:全程不使用 cgo。
 export CGO_ENABLED = 0
 
-VERSION ?= dev
+# 版本号只写在 mygo.json:应用包的 Info.plist 和程序里显示的版本都取它。传 VERSION=… 可以覆盖。
+VERSION ?= $(shell sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' mygo.json)
 
 .PHONY: build build-headless app test fmt check fmt-check vet cross web web-dev web-check web-e2e
 
