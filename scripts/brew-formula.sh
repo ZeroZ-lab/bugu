@@ -27,7 +27,6 @@ cat <<EOF
 class Bugu < Formula
   desc "Run scripts and AI command-line tools on a schedule"
   homepage "https://github.com/ZeroZ-lab/bugu"
-  version "$version"
   license "MIT"
 
   on_macos do
