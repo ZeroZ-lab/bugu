@@ -81,6 +81,7 @@ To let your own AI agent create tasks, save the output of `bin/bugu skill --lang
 On a server, install the command line without the desktop app through Homebrew (Linux or macOS), or unpack a `bugu-<version>-linux-<arch>.tar.gz` from the releases page:
 
 ```sh
+brew trust --formula zeroz-lab/tap/bugu   # only if Homebrew refuses to load it from an untrusted tap
 brew install zeroz-lab/tap/bugu
 bugu daemon install           # then, on Linux: loginctl enable-linger $USER
 ```

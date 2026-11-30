@@ -81,6 +81,7 @@ AI 命令行默认只读。任务确实需要修改文件时,加 `--permission w
 服务器上用 Homebrew(Linux 或 macOS)安装不含桌面应用的命令行,或者从 Releases 页面下载 `bugu-<版本>-linux-<架构>.tar.gz` 解压:
 
 ```sh
+brew trust --formula zeroz-lab/tap/bugu   # Homebrew 拒绝加载未信任的 tap 时才需要
 brew install zeroz-lab/tap/bugu
 bugu daemon install           # Linux 上接着执行 loginctl enable-linger $USER
 ```
