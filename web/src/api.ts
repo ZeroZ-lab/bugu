@@ -89,6 +89,8 @@ export interface Run {
   exit_code?: number;
   command?: string[];
   permission?: string;
+  cost_usd?: number; // 运行器报告的花费,美元(R5)
+  session?: string; // 运行器报告的会话编号(R5)
   note?: string;
   error?: string;
   no_content?: boolean;

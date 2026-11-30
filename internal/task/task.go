@@ -339,6 +339,10 @@ type Run struct {
 	FinishedAt   time.Time `json:"finished_at,omitzero"`
 	ExitCode     *int      `json:"exit_code,omitempty"`
 	Permission   string    `json:"permission,omitempty"` // AI 命令行步骤实际使用的权限级别。
+	// Cost 是运行器报告的花费(美元),各步之和;Session 是最后一个报告了会话编号的步骤的会话(R5)。
+	// 命令行没有提供时为空(O13)。
+	Cost    *float64 `json:"cost_usd,omitempty"`
+	Session string   `json:"session,omitempty"`
 	// NoContent 表示运行成功但没有需要告诉用户的内容:某一步声明了无事可做(T7),
 	// 或输出包含静默标记(O4)。这样的运行不发业务通知。
 	NoContent bool `json:"no_content,omitempty"`
@@ -372,6 +376,8 @@ type StepRun struct {
 	ExitCode    *int      `json:"exit_code,omitempty"`
 	Permission  string    `json:"permission,omitempty"`
 	NothingToDo bool      `json:"nothing_to_do,omitempty"` // 这一步声明了无事可做(T7)
+	Cost        *float64  `json:"cost_usd,omitempty"`      // 运行器报告的花费,美元(R5)
+	Session     string    `json:"session,omitempty"`       // 运行器报告的会话编号(R5)
 	Stdout      string    `json:"-"`
 	Stderr      string    `json:"-"`
 }

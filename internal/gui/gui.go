@@ -38,6 +38,7 @@ type app struct {
 	addr, token string
 	backend     *daemon.Daemon // 为 nil 表示本机已有后台,这个进程只做界面(G8)
 	win         *mygo.Window
+	trayIcon    *mygo.Tray // 菜单栏图标;创建失败时为 nil
 
 	quitting atomic.Bool // 用户已决定退出:关窗口时不再改为隐藏
 	// recheck 让菜单栏图标立即重新查一次状态,如运行刚结束、菜单栏换了深浅。
@@ -76,6 +77,7 @@ func Run(home, version string, log io.Writer) error {
 		a.tray()
 		if !mygo.App.WasOpenedAtLogin() { // 开机自启时静默驻留菜单栏(G12)
 			a.open("")
+			go a.offerOpenAtLogin() // 对话框会阻塞,不能占着主线程
 		}
 	})
 
@@ -181,6 +183,7 @@ func (a *app) tray() {
 		a.logf(i18n.T("菜单栏图标创建失败: %v", err))
 		return
 	}
+	a.trayIcon = tray
 	tray.OnAppearanceChange(a.kick)
 	go a.watch(tray)
 }
@@ -267,6 +270,32 @@ func (a *app) relabel(tray *mygo.Tray) {
 	mygo.App.SetLocale(tag)
 	tray.SetMenu(a.menu())
 	// 窗口标题跟着页面的 <title> 走:页面按语言、以及是不是另一台主机自己设置(G5)。
+}
+
+// offerOpenAtLogin 在第一次启动时问一次要不要开机自启(G12)。之后在菜单栏图标的菜单里改。
+func (a *app) offerOpenAtLogin() {
+	ask, err := askLoginOnce(a.home, mygo.App.OpenAtLogin())
+	if err != nil {
+		a.logf(i18n.T("记录是否询问过开机启动失败: %v", err))
+	}
+	if !ask {
+		return
+	}
+	result, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Message: i18n.T("开机时自动启动布谷?"),
+		Detail:  i18n.T("开启后,登录电脑时布谷在后台启动并留在菜单栏,定时任务照常运行,不用每次手动打开。之后可以在菜单栏图标的菜单里随时更改。"),
+		Buttons: []string{i18n.T("开机时启动"), i18n.T("暂不")}, DefaultButton: 0, CancelButton: 1,
+	})
+	if err != nil || result.Button != 0 {
+		return
+	}
+	if err := mygo.App.SetOpenAtLogin(true); err != nil {
+		mygo.Dialog.Error(i18n.T("无法修改开机启动"), err.Error())
+		return
+	}
+	if a.trayIcon != nil {
+		a.trayIcon.SetMenu(a.menu()) // 菜单里"开机时启动"的勾跟着变
+	}
 }
 
 // confirmQuit 在退出前提醒:这个应用承载着后台,退出后任务不再运行(G13)。

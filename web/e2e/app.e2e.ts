@@ -943,3 +943,28 @@ test("G7:在设置页新建、检查、修改和删除运行器", async ({ page,
   await item(mine).getByRole("button", { name: "删除" }).click();
   await expect(item(mine)).toHaveCount(0);
 });
+
+test("R5:声明了 JSON 输出的运行器,详情显示取出的结果、花费和会话", async ({ page, request }) => {
+  const runner = n("json").replace(/[^A-Za-z0-9_-]/g, "-");
+  const config = {
+    name: runner,
+    command: ["/bin/sh", "-c", `cat >/dev/null; echo '{"result": "**简报**", "cost": 0.25, "sid": "s-1"}'`],
+    prompt_via: "stdin",
+    output: { format: "json", result: "result", cost: "cost", session: "sid" },
+  };
+  const put = await request.put(`${base()}/api/v1/runners/${runner}`, { headers: auth(), data: config });
+  expect(put.ok(), await put.text()).toBe(true);
+  const resp = await request.post(base() + "/api/v1/tasks", {
+    headers: auth(),
+    data: { name: n("brief"), trigger: { cron: "0 9 * * *" }, steps: [{ type: "agent", agent: { runner, prompt: "写" } }] },
+  });
+  expect(resp.ok(), await resp.text()).toBe(true);
+  const id = await runTask(request, n("brief"));
+
+  await page.goto(`${base()}/#token=${token()}&run=${id}`);
+  const details = page.getByRole("dialog");
+  await expect(details.getByRole("strong")).toHaveText("简报");
+  await expect(details.getByRole("definition").getByText("$0.25", { exact: true })).toBeVisible();
+  await expect(details.getByRole("definition").getByText("s-1", { exact: true })).toBeVisible();
+  await request.delete(`${base()}/api/v1/runners/${runner}`, { headers: auth() });
+});

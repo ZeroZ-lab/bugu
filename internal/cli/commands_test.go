@@ -555,3 +555,22 @@ func TestS10ListShowsWatchError(t *testing.T) {
 		t.Fatalf("list --json:\n%s", list)
 	}
 }
+
+// R5: 声明了 JSON 输出的运行器,logs 输出取出的结果,花费和会话编号写在标准错误里,不混进输出。
+func TestR5LogsShowCostAndSession(t *testing.T) {
+	d := backend(t)
+	dir := filepath.Join(os.Getenv("BUGU_HOME"), "runners")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	config := `{"command": ["/bin/sh", "-c", "cat >/dev/null; echo '{\"result\": \"简报\", \"cost\": 0.0029576100000000003, \"sid\": \"s-1\"}'"],
+		"prompt_via": "stdin", "output": {"format": "json", "result": "result", "cost": "cost", "session": "sid"}}`
+	if err := os.WriteFile(filepath.Join(dir, "js.json"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ok(t, "add", "brief", "--schedule", "0 9 * * *", "--runner", "js", "--prompt", "写")
+	_, stdout, stderr := bugu("logs", run(t, d, "brief"))
+	if stdout != "简报" || !strings.Contains(stderr, "花费 $0.002958") || !strings.Contains(stderr, "会话 s-1") {
+		t.Fatalf("stdout=%q stderr=%q", stdout, stderr)
+	}
+}

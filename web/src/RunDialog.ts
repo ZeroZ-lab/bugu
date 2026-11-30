@@ -93,6 +93,9 @@ export class RunDialog extends Component<Props> {
     // 多步骤的运行里,这一项只是其中一步的命令,容易被当成整个任务的;各步的内容看下面每一步。
     if (!steps) rows.push([t("命令"), (r.command ?? []).join(" ") || "-"]);
     if (r.permission) rows.push([t("权限"), permissionText(r.permission)]);
+    // 运行器报告了才有(R5);金额最多六位小数,去掉浮点运算的尾巴。
+    if (r.cost_usd !== undefined) rows.push([t("花费"), "$" + Number(r.cost_usd.toFixed(6))]);
+    if (r.session) rows.push([t("会话"), r.session]);
     // 成功且有输出时,先按 Markdown 显示结果,原始输出收起来(G3)。
     const asMarkdown = r.status === "succeeded" && !r.no_content && logs.stdout.trim() !== "";
     if (r.scheduled_for) rows.push([t("原定时间"), formatTime(r.scheduled_for)]);

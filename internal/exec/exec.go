@@ -77,6 +77,8 @@ const (
 	promptFile = "prompt.txt" // AI 命令行步骤实际发出的提示词
 	stdoutFile = "stdout.log"
 	stderrFile = "stderr.log"
+	// rawStdoutFile 是声明了 JSON 输出的运行器的原始输出;stdout.log 里是从中取出的结果(R5)。
+	rawStdoutFile = "stdout.json"
 )
 
 // StepDir 返回第 i 个步骤(从 0 起)在运行存档目录里的子目录。
@@ -328,7 +330,7 @@ func (e Executor) Run(ctx context.Context, t task.Task, info Info) (r task.Run, 
 			break
 		}
 		info.Live.begin(i, hide, t.EnvFile != "")
-		sr, stepErr := e.step(ctx, t, i, step{cwd: cwd, dir: dir, vars: vars, timeout: timeout, live: info.Live})
+		sr, stepErr := e.step(ctx, t, i, step{cwd: cwd, dir: dir, vars: vars, timeout: timeout, live: info.Live, hide: hide})
 		sr.Name, sr.Type = s.Name, s.Type
 		sr.Stdout, sr.Stderr = hide(sr.Stdout), hide(sr.Stderr)
 		if stepErr != nil {
@@ -336,6 +338,16 @@ func (e Executor) Run(ctx context.Context, t task.Task, info Info) (r task.Run, 
 			sr.Error = stepErr.Error()
 		}
 		r.Steps[i], last = sr, i
+		if sr.Cost != nil {
+			sum := *sr.Cost
+			if r.Cost != nil {
+				sum += *r.Cost
+			}
+			r.Cost = &sum
+		}
+		if sr.Session != "" {
+			r.Session = sr.Session
+		}
 		out := filepath.Join(dir, stdoutFile)
 		if writeErr := errors.Join(os.WriteFile(out, []byte(sr.Stdout), 0o600), os.WriteFile(filepath.Join(dir, stderrFile), []byte(sr.Stderr), 0o600)); writeErr != nil && stepErr == nil {
 			stepErr = i18n.Errorf("保存这一步的输出: %w", writeErr)
@@ -585,6 +597,7 @@ type step struct {
 	vars    runner.Vars
 	timeout time.Duration
 	live    *Live
+	hide    func(string) string // 脱敏(E10),用于这一步自己写进存档的内容
 }
 
 // step 执行任务的第 i 个步骤。上一步的输出作为这一步的输入(T5):
@@ -672,11 +685,30 @@ func (e Executor) step(ctx context.Context, t task.Task, i int, c step) (r task.
 	p.env = with(p.env, carry)
 	res, err := e.launch(ctx, p)
 	r.Status, r.StartedAt, r.FinishedAt, r.ExitCode, r.Stdout, r.Stderr = res.Status, res.StartedAt, res.FinishedAt, res.ExitCode, res.Stdout, res.Stderr
-	switch {
-	case s.Type == task.StepScript && r.Status == task.Failed && r.ExitCode != nil && *r.ExitCode == task.ExitNothingToDo:
-		r.Status, r.NothingToDo, err = task.Succeeded, true, nil
-	case s.Type == task.StepAgent && r.Status == task.Succeeded:
-		if err = rn.Succeeded(r.Stdout); err != nil {
+	switch s.Type {
+	case task.StepScript:
+		if r.Status == task.Failed && r.ExitCode != nil && *r.ExitCode == task.ExitNothingToDo {
+			r.Status, r.NothingToDo, err = task.Succeeded, true, nil
+		}
+	case task.StepAgent:
+		// 结构化输出(R5):这一步的输出换成取出的最终结果,原始输出另存。
+		// 失败的运行也尽量取出,取不出就保留原样。
+		if rn.Output.Format == runner.FormatJSON {
+			if writeErr := os.WriteFile(filepath.Join(c.dir, rawStdoutFile), []byte(c.hide(r.Stdout)), 0o600); writeErr != nil && err == nil {
+				r.Status, err = task.Failed, i18n.Errorf("保存这一步的原始输出: %w", writeErr)
+			}
+		}
+		got, extractErr := rn.Extract(r.Stdout)
+		if extractErr == nil {
+			r.Stdout, r.Cost, r.Session = got.Text, got.Cost, got.Session
+		}
+		if r.Status != task.Succeeded {
+			break
+		}
+		if err = extractErr; err == nil {
+			err = rn.Succeeded(r.Stdout)
+		}
+		if err != nil {
 			r.Status = task.Failed
 		}
 	}

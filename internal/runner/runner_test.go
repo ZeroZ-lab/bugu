@@ -87,6 +87,10 @@ func TestR1ConfigIsValidated(t *testing.T) {
 		"g.json": `{"command": ["x"], "permissions": {"root": []}}`,
 		"h.json": `{"command": ["x"], "max_permission": "everything"}`,
 		"i.json": `not json`,
+		// R5: 输出格式只能是 text 或 json;json 要写结果字段;纯文本不能写字段路径。
+		"j.json": `{"command": ["x"], "output": {"format": "xml"}}`,
+		"k.json": `{"command": ["x"], "output": {"format": "json"}}`,
+		"l.json": `{"command": ["x"], "output": {"cost": "total"}}`,
 	} {
 		write(t, dir, name, content)
 		if _, err := Open(dir).Get(strings.TrimSuffix(name, ".json")); err == nil || errors.Is(err, ErrNotFound) {
@@ -200,5 +204,34 @@ func TestS10PayloadVariable(t *testing.T) {
 	}
 	if got := (Vars{}).ExpandCommand("echo {payload}"); got != `echo ""` {
 		t.Fatalf("没有请求体: %s", got)
+	}
+}
+
+// R5: 声明了 JSON 输出的运行器,按字段路径取出最终结果、花费和会话编号;取不到的花费和会话不填(O13)。
+func TestR5ExtractStructuredOutput(t *testing.T) {
+	r := Runner{Name: "a", Output: OutputSpec{Format: FormatJSON, Result: "result", Cost: "usage.cost", Session: "session_id"}}
+	got, err := r.Extract(`{"result": "两条新闻", "usage": {"cost": 0.25}, "session_id": "s-1"}`)
+	if err != nil || got.Text != "两条新闻" || got.Cost == nil || *got.Cost != 0.25 || got.Session != "s-1" {
+		t.Fatalf("整段 JSON: %+v, %v", got, err)
+	}
+	// JSON Lines:整段不是 JSON 时取最后一个非空行;数字段索引数组;取不到的花费和会话留空。
+	r.Output = OutputSpec{Format: FormatJSON, Result: "items.1.text", Cost: "cost", Session: "sid"}
+	got, err = r.Extract("{\"type\": \"start\"}\n{\"items\": [{\"text\": \"x\"}, {\"text\": \"最终\"}]}\n\n")
+	if err != nil || got.Text != "最终" || got.Cost != nil || got.Session != "" {
+		t.Fatalf("JSON Lines: %+v, %v", got, err)
+	}
+	// 数字的结果和会话编号写成文字。
+	got, err = r.Extract(`{"items": [{}, {"text": 42}], "sid": 7}`)
+	if err != nil || got.Text != "42" || got.Session != "7" {
+		t.Fatalf("数字: %+v, %v", got, err)
+	}
+	for _, bad := range []string{"plain text", `{"items": []}`, `{"items": [{}, {"text": {"nested": 1}}]}`} {
+		if _, err := r.Extract(bad); err == nil {
+			t.Errorf("%q 应提取失败", bad)
+		}
+	}
+	// 没有声明 JSON 输出时原样返回。
+	if got, err := (Runner{}).Extract("原样"); err != nil || got.Text != "原样" {
+		t.Fatalf("纯文本: %+v, %v", got, err)
 	}
 }

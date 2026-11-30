@@ -266,3 +266,50 @@ func TestR8RunnerCheck(t *testing.T) {
 		t.Errorf("经登录 shell 应能找到: %s", detail)
 	}
 }
+
+// R5: 声明了 JSON 输出的运行器,这一步的输出是取出的最终结果:下一步读到的、存档里的都是它,
+// 原始输出另存一份;花费和会话编号记在这一步和这次运行上。退出码为 0 而取不出结果时这一步失败。
+func TestR5StructuredAgentOutput(t *testing.T) {
+	rn := runner.Runner{Name: "json", Command: []string{agent}, PromptVia: runner.ViaStdin,
+		Output: runner.OutputSpec{Format: runner.FormatJSON, Result: "result", Cost: "total_cost_usd", Session: "session_id"}}
+	e := Executor{Clock: clock.NewFake(epoch), Runners: lookup(rn)}
+	raw := `{"result": "三条新闻", "total_cost_usd": 0.25, "session_id": "s-1"}`
+	input := agentTask("json", "写简报")
+	input.Steps = append(input.Steps, task.Step{Type: task.StepScript, Script: task.Script{Command: "printf 'got: '; cat"}})
+	input.Env = map[string]string{"FAKEAGENT_OUTPUT": raw}
+
+	runDir := t.TempDir()
+	r, err := e.Run(context.Background(), input, Info{RunDir: runDir})
+	if err != nil || r.Stdout != "got: 三条新闻" {
+		t.Fatalf("下一步应读到取出的结果: stdout=%q err=%v", r.Stdout, err)
+	}
+	first := r.Steps[0]
+	if first.Cost == nil || *first.Cost != 0.25 || first.Session != "s-1" || r.Cost == nil || *r.Cost != 0.25 || r.Session != "s-1" {
+		t.Fatalf("花费和会话: step=%+v run cost=%v session=%q", first, r.Cost, r.Session)
+	}
+	if out, _, _ := StepOutput(runDir, 0); out != "三条新闻" {
+		t.Fatalf("存档里的输出: %q", out)
+	}
+	if b, err := os.ReadFile(filepath.Join(StepDir(runDir, 0), "stdout.json")); err != nil || string(b) != raw+"\n" {
+		t.Fatalf("原始输出: %q, %v", b, err)
+	}
+
+	input.Env["FAKEAGENT_OUTPUT"] = "not json"
+	r, err = e.Run(context.Background(), input, Info{})
+	if err == nil || r.Status != task.Failed || !strings.Contains(err.Error(), "JSON") || r.Steps[0].Cost != nil {
+		t.Fatalf("取不出结果应失败: status=%s err=%v", r.Status, err)
+	}
+
+	// 退出码非 0 时尽量取出:取得出就用取出的文字和花费,取不出就保留原始输出。
+	input.Steps = input.Steps[:1]
+	input.Env = map[string]string{"FAKEAGENT_OUTPUT": `{"result": "没有权限", "total_cost_usd": 0.5}`, "FAKEAGENT_EXIT": "1"}
+	r, _ = e.Run(context.Background(), input, Info{})
+	if r.Status != task.Failed || r.Stdout != "没有权限" || r.Cost == nil || *r.Cost != 0.5 {
+		t.Fatalf("失败但能取出: status=%s stdout=%q cost=%v", r.Status, r.Stdout, r.Cost)
+	}
+	input.Env["FAKEAGENT_OUTPUT"] = "crashed"
+	r, _ = e.Run(context.Background(), input, Info{})
+	if r.Status != task.Failed || r.Stdout != "crashed\n" {
+		t.Fatalf("失败且取不出: status=%s stdout=%q", r.Status, r.Stdout)
+	}
+}

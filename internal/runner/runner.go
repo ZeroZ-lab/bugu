@@ -3,12 +3,14 @@ package runner
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"bugu/internal/i18n"
@@ -46,6 +48,8 @@ type Runner struct {
 	MaxPermission string `json:"max_permission,omitempty"`
 	// Success 是退出码为 0 之外的成功条件(R6)。
 	Success Success `json:"success,omitzero"`
+	// Output 声明输出格式(R5):纯文本,或 JSON 加字段路径。
+	Output OutputSpec `json:"output,omitzero"`
 	// Check 是确认工具能启动的命令,例如查看版本(R8);为空时只检查命令是否存在。
 	Check []string `json:"check,omitempty"`
 	// Preset 表示这是自带的预设,由读取的一方填写。
@@ -56,6 +60,28 @@ type Runner struct {
 type Success struct {
 	Contains    string `json:"contains,omitempty"`     // 标准输出必须包含
 	NotContains string `json:"not_contains,omitempty"` // 标准输出不能包含
+}
+
+// 输出格式(R5)。
+const (
+	FormatText = "text"
+	FormatJSON = "json"
+)
+
+// OutputSpec 描述运行器的输出。Format 为 json 时,标准输出按 JSON 解析,用字段路径取出最终结果、
+// 花费(美元)和会话编号;路径用 . 分隔,数字段是数组下标,如 items.0.text。
+type OutputSpec struct {
+	Format  string `json:"format,omitempty"`
+	Result  string `json:"result,omitempty"`
+	Cost    string `json:"cost,omitempty"`
+	Session string `json:"session,omitempty"`
+}
+
+// Extracted 是从一次运行的输出里取出的内容。命令行没有提供的花费和会话编号留空(O13)。
+type Extracted struct {
+	Text    string
+	Cost    *float64
+	Session string
 }
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
@@ -90,6 +116,18 @@ func Validate(r Runner) error {
 		if _, ok := task.PermissionRank(level); !ok {
 			return i18n.Errorf("permissions 里的级别 %q 不合法,可用的是 %s", level, strings.Join(task.Permissions, ", "))
 		}
+	}
+	switch o := r.Output; o.Format {
+	case "", FormatText:
+		if o.Result != "" || o.Cost != "" || o.Session != "" {
+			return i18n.Errorf("output 里的字段路径只用于 JSON 输出,要用时把 format 设为 %s", FormatJSON)
+		}
+	case FormatJSON:
+		if o.Result == "" {
+			return i18n.Errorf("output 的 format 为 %s 时,result 要写最终结果所在的字段路径", FormatJSON)
+		}
+	default:
+		return i18n.Errorf("output 的 format %q 不合法,可用的是 %s、%s", o.Format, FormatText, FormatJSON)
 	}
 	if r.MaxPermission != "" {
 		if _, ok := task.PermissionRank(r.MaxPermission); !ok {
@@ -185,6 +223,77 @@ func (r Runner) Succeeded(stdout string) error {
 		return i18n.Errorf("输出里出现了运行器 %s 约定的失败标记 %q", r.Name, s)
 	}
 	return nil
+}
+
+// Extract 按运行器声明的输出格式取出结果。纯文本时原样返回。
+// JSON 时整段不是 JSON 就取最后一个非空行,适用于逐行输出事件、最后一行是最终结果的命令行。
+func (r Runner) Extract(stdout string) (Extracted, error) {
+	if r.Output.Format != FormatJSON {
+		return Extracted{Text: stdout}, nil
+	}
+	doc, ok := decodeJSON(stdout)
+	if !ok {
+		lines := strings.Split(strings.TrimSpace(stdout), "\n")
+		if doc, ok = decodeJSON(lines[len(lines)-1]); !ok {
+			return Extracted{}, i18n.Errorf("运行器 %s 声明了 JSON 输出,但输出不是合法的 JSON", r.Name)
+		}
+	}
+	var out Extracted
+	switch v := lookup(doc, r.Output.Result).(type) {
+	case string:
+		out.Text = v
+	case json.Number:
+		out.Text = v.String()
+	default:
+		return Extracted{}, i18n.Errorf("运行器 %s 的输出里,字段 %s 不存在或不是文字", r.Name, r.Output.Result)
+	}
+	if n, ok := lookup(doc, r.Output.Cost).(json.Number); ok {
+		if f, err := n.Float64(); err == nil {
+			out.Cost = &f
+		}
+	}
+	switch v := lookup(doc, r.Output.Session).(type) {
+	case string:
+		out.Session = v
+	case json.Number:
+		out.Session = v.String()
+	}
+	return out, nil
+}
+
+func decodeJSON(s string) (any, bool) {
+	d := json.NewDecoder(strings.NewReader(s))
+	d.UseNumber()
+	var v any
+	if d.Decode(&v) != nil {
+		return nil, false
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return nil, false
+	}
+	return v, true
+}
+
+// lookup 按字段路径取值;路径为空或走不通时返回 nil。
+func lookup(v any, path string) any {
+	if path == "" {
+		return nil
+	}
+	for _, key := range strings.Split(path, ".") {
+		switch node := v.(type) {
+		case map[string]any:
+			v = node[key]
+		case []any:
+			i, err := strconv.Atoi(key)
+			if err != nil || i < 0 || i >= len(node) {
+				return nil
+			}
+			v = node[i]
+		default:
+			return nil
+		}
+	}
+	return v
 }
 
 // Set 是一台主机上可用的全部运行器:自带的预设,加上 dir 目录下用户自己的配置。

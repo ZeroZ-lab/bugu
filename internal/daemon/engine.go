@@ -312,6 +312,7 @@ func (e *engine) execute(r task.Run, t task.Task, live *exec.Live, payload runne
 	r.Status, r.Command, r.ExitCode, r.Stdout, r.Stderr = res.Status, res.Command, res.ExitCode, res.Stdout, res.Stderr
 	r.Permission, r.NoContent, r.Steps = res.Permission, res.NoContent, res.Steps
 	r.Summary, r.Artifacts, r.Notify, r.Message = res.Summary, res.Artifacts, res.Notify, res.Message
+	r.Cost, r.Session = res.Cost, res.Session
 	if !res.StartedAt.IsZero() {
 		r.StartedAt = res.StartedAt
 	}

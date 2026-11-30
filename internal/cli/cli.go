@@ -10,10 +10,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -1090,6 +1092,17 @@ func logsCmd(e *env, args []string) error {
 			fmt.Fprint(e.stderr, i18n.T("bugu: 通知 %s\n", describeDelivery(d)))
 		}
 	}
+	// 运行器报告的花费和会话编号(R5)。
+	var usage []string
+	if r.Cost != nil {
+		usage = append(usage, i18n.T("花费 $%s", formatCost(*r.Cost)))
+	}
+	if r.Session != "" {
+		usage = append(usage, i18n.T("会话 %s", r.Session))
+	}
+	if len(usage) > 0 {
+		fmt.Fprintf(e.stderr, "bugu: %s\n", strings.Join(usage, ", "))
+	}
 	switch {
 	case !r.Status.Finished():
 		fmt.Fprint(e.stderr, i18n.T("bugu: 运行 %s 尚未结束,以上是到目前为止的输出\n", id))
@@ -1097,6 +1110,11 @@ func logsCmd(e *env, args []string) error {
 		fmt.Fprint(e.stderr, i18n.T("bugu: 运行 %s(%s)没有输出\n", id, r.Status))
 	}
 	return nil
+}
+
+// formatCost 把美元金额写成最多六位小数,去掉浮点运算留下的尾巴。
+func formatCost(usd float64) string {
+	return strconv.FormatFloat(math.Round(usd*1e6)/1e6, 'f', -1, 64)
 }
 
 func runnerCmd(e *env, args []string) error {

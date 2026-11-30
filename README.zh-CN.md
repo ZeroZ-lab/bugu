@@ -69,7 +69,7 @@ bin/bugu add standup --schedule "0 9 * * 1-5" --runner claude --cwd ~/notes \
   --prompt "读一下这个目录里的笔记,整理出今天要做的三件事。"
 ```
 
-AI 命令行默认只读。任务确实需要修改文件时,加 `--permission write_cwd` 或 `--permission full`;各运行器支持哪些级别见 `bugu runner list`。
+AI 命令行默认只读。任务确实需要修改文件时,加 `--permission write_cwd` 或 `--permission full`;各运行器支持哪些级别见 `bugu runner list`。运行器可以声明 JSON 输出(Claude Code 的预设就是):步骤的结果是其中的最终结果,花费和会话编号显示在运行详情和 `bugu logs` 里。
 
 想让你自己的 AI agent 来建任务,把 `bin/bugu skill --lang zh` 的输出存成那个 agent 的技能说明文件(Claude Code 是 `~/.claude/skills/bugu/SKILL.md`),它就会用 `bugu ... --json` 建任务、试跑、看结果。
 

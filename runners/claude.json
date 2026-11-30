@@ -1,11 +1,12 @@
 {
   "name": "claude",
   "title": "Claude Code",
-  "command": ["claude", "-p"],
+  "command": ["claude", "-p", "--output-format", "json"],
   "prompt_via": "stdin",
   "permissions": {
     "read_only": ["--permission-mode", "dontAsk", "--disallowedTools", "Edit,Write,NotebookEdit"],
     "write_cwd": ["--permission-mode", "acceptEdits"]
   },
+  "output": {"format": "json", "result": "result", "cost": "total_cost_usd", "session": "session_id"},
   "check": ["claude", "--version"]
 }

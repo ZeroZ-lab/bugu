@@ -31,13 +31,15 @@ var ErrNotFound = errors.New("store: not found")
 //	runs/<运行编号>/task.json  运行开始时的任务配置快照
 //	runs/<运行编号>/stdout.log、stderr.log  本次运行的结果:最后执行的那一步的输出,各步的标准错误
 //	runs/<运行编号>/steps/<序号>/          每个步骤的 stdout.log、stderr.log,以及 AI 命令行步骤
-//	                                      实际发出的 prompt.txt,由执行器写入
+//	                                      实际发出的 prompt.txt、声明了 JSON 输出时的原始输出
+//	                                      stdout.json(R5),由执行器写入
 //	runs/<运行编号>/result.json            任务自己写的结果信封(可选,决策记录 0012)
 //	runs/<运行编号>/deliveries/<序号>.json  每条通知的投递记录,序号是任务的第几条通知设置(N7)
 //	state/<任务名>/            任务的状态目录,跨次运行保留,供任务自己存放数据
 //	runners/<运行器名>.json    用户自己的运行器配置,由 runner 包读取
 //	state.json                每个任务已评估到的时间点
 //	settings.json             后台的设置(界面语言等)
+//	asked-open-at-login       桌面应用已经问过是否开机自启(G12),由 gui 包写入
 //	tokens.json               另外创建的访问令牌:名字、SHA-256 哈希和创建时间,不存明文(C5)
 //	webhooks.json             开启了 webhook 触发的任务的网址密钥:任务名 → 密钥(S10,决策记录 0020)
 //	runs/<运行编号>/payload    webhook 触发时收到的请求体

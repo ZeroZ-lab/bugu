@@ -69,7 +69,7 @@ bin/bugu add standup --schedule "0 9 * * 1-5" --runner claude --cwd ~/notes \
   --prompt "Read the notes in this folder and list the three things to do today."
 ```
 
-AI CLIs run read-only by default. When a task really needs to change files, add `--permission write_cwd` or `--permission full`; `bugu runner list` shows the levels each runner supports.
+AI CLIs run read-only by default. When a task really needs to change files, add `--permission write_cwd` or `--permission full`; `bugu runner list` shows the levels each runner supports. A runner can declare JSON output (the Claude Code preset does): the step's result is the final result inside it, and the cost and session ID appear in the run details and in `bugu logs`.
 
 To let your own AI agent create tasks, save the output of `bin/bugu skill --lang en` as that agent's skill file (for Claude Code, `~/.claude/skills/bugu/SKILL.md`). It will then use `bugu ... --json` to create tasks, try them and read the results.
 

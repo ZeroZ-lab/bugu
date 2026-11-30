@@ -164,7 +164,7 @@ export class RunnersSection extends Component {
         { onsubmit: this.save, class: "runner-form" },
         h("div", { class: "head" }, h("h2", null, editing.name === null ? t("新建运行器") : t("修改运行器 {name}", { name: editing.name }))),
         Field(
-          { label: t("配置(JSON)"), hint: t("command 是启动命令和固定参数;prompt_via 是提示词的传递方式,取 arg、stdin 或 file;permissions 写各权限级别额外加的参数。和自带预设的写法一样。") },
+          { label: t("配置(JSON)"), hint: t("command 是启动命令和固定参数;prompt_via 是提示词的传递方式,取 arg、stdin 或 file;permissions 写各权限级别额外加的参数;output 可选,声明 JSON 输出和最终结果、花费、会话编号所在的字段。和自带预设的写法一样。") },
           h("textarea", {
             rows: 16,
             spellcheck: false,
