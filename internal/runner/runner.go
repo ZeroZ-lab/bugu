@@ -239,6 +239,31 @@ func (s Set) Get(name string) (Runner, error) {
 	return r, err
 }
 
+// Raw 返回指定运行器的配置原文:用户自己的配置优先,其次是预设;都没有时返回 ErrNotFound。
+// 不做解析,给编辑配置的界面用(G7)。
+func (s Set) Raw(name string) ([]byte, error) {
+	if !namePattern.MatchString(name) {
+		return nil, ErrNotFound
+	}
+	if s.dir != "" {
+		data, err := os.ReadFile(filepath.Join(s.dir, name+".json"))
+		if !errors.Is(err, fs.ErrNotExist) {
+			return data, err
+		}
+	}
+	data, err := runners.Files.ReadFile(name + ".json")
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	return data, nil
+}
+
+// HasPreset 报告是否有这个名字的预设。
+func HasPreset(name string) bool {
+	_, err := fs.Stat(runners.Files, name+".json")
+	return namePattern.MatchString(name) && err == nil
+}
+
 // List 返回全部运行器,按名字排序。个别配置有问题时仍返回其余的,问题汇总在 error 里。
 func (s Set) List() ([]Runner, error) {
 	names := map[string]bool{}

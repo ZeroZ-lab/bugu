@@ -61,7 +61,7 @@ bin/bugu inbox                # unread results
 
 ### AI CLIs
 
-Bugu starts AI CLIs through runners. Claude Code, Codex and Pi are built in; add others with `bugu runner add`.
+Bugu starts AI CLIs through runners. Claude Code, Codex and Pi are built in. Add, edit, check and delete runners in Settings, or with `bugu runner add`, `show` and `rm`.
 
 ```sh
 bin/bugu runner check         # which AI CLIs are installed here and whether they start

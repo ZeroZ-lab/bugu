@@ -868,3 +868,78 @@ test("机器下拉框:在本机和其他主机之间切换", async ({ page, requ
     await request.delete(`${base()}/api/v1/tokens/${n("switch")}`, { headers: auth() });
   }
 });
+
+// G7:设置页里管理运行器。新建、检查、编辑出错、覆盖预设再恢复、删除,新建的运行器在任务表单里能选。
+// 预设的名字从接口取,测试里不写厂商名。
+test("G7:在设置页新建、检查、修改和删除运行器", async ({ page, request }) => {
+  const runners = (await (await request.get(base() + "/api/v1/runners", { headers: auth() })).json()) as { name: string; preset: boolean }[];
+  const preset = runners.find((r) => r.preset)!.name;
+  const mine = n("echoer");
+  await openApp(page);
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const section = page.getByRole("group", { name: "运行器" });
+  const item = (name: string) => section.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+  await expect(item(preset)).toContainText("预设");
+  await expect(item(preset)).toContainText("权限:只读,不修改文件 / ");
+  await expect(item(preset).getByRole("button", { name: "删除" })).toHaveCount(0);
+
+  // 新建:编辑框里先有一份示例,换成自己的配置后保存。
+  await section.getByRole("button", { name: "新建运行器" }).click();
+  const dialog = page.getByRole("dialog");
+  const box = dialog.getByRole("textbox", { name: /^配置/ });
+  await expect(box).toHaveValue(/"prompt_via"/);
+  await box.fill(JSON.stringify({ name: mine, command: ["echo"], prompt_via: "arg", check: ["true"] }, null, 2));
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(item(mine)).toContainText("自定义");
+  await expect(item(mine)).toContainText("AI 命令行");
+
+  // 检查:就地显示结果。
+  await item(mine).getByRole("button", { name: "检查" }).click();
+  await expect(item(mine)).toContainText("可用");
+  await expect(item(mine)).not.toContainText("不可用");
+
+  // 新建时用了已有的名字:不替换,在保存按钮旁说明。
+  await section.getByRole("button", { name: "新建运行器" }).click();
+  await box.fill(JSON.stringify({ name: mine, command: ["false"], prompt_via: "arg" }));
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("已经有名为");
+  await dialog.getByRole("button", { name: "取消" }).click();
+
+  // 修改:不合法的 JSON 和改掉的名字都在保存按钮旁说明,编辑框内容保留。
+  await item(mine).getByRole("button", { name: "编辑" }).click();
+  await expect(box).toHaveValue(new RegExp(`"${mine}"`));
+  await box.fill("{ not json");
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(box).toHaveValue("{ not json");
+  await box.fill(JSON.stringify({ name: mine + "-x", command: ["echo"], prompt_via: "arg" }));
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("不一致");
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // 新建的运行器在任务表单的运行器下拉框里。
+  await page.getByRole("button", { name: "任务", exact: true }).click();
+  await page.getByRole("button", { name: "新建任务" }).click();
+  await taskForm(page).getByRole("radio", { name: "AI 命令行" }).check();
+  await expect(taskForm(page).getByRole("combobox", { name: /^运行器/ }).getByRole("option", { name: mine, exact: true })).toHaveCount(1);
+  page.once("dialog", (d) => d.accept()); // 改过表单,离开要确认
+  await taskForm(page).getByRole("button", { name: "取消" }).click();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+
+  // 编辑预设并保存:成了同名的自定义配置,按钮变成"恢复预设";恢复后回到预设。
+  await item(preset).getByRole("button", { name: "编辑" }).click();
+  await expect(box).toHaveValue(new RegExp(`"${preset}"`));
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(item(preset)).toContainText("覆盖预设");
+  page.once("dialog", (d) => d.accept());
+  await item(preset).getByRole("button", { name: "恢复预设" }).click();
+  await expect(item(preset)).not.toContainText("覆盖预设");
+  await expect(item(preset).getByRole("button", { name: "恢复预设" })).toHaveCount(0);
+
+  // 删除自定义的:先确认。
+  page.once("dialog", (d) => d.accept());
+  await item(mine).getByRole("button", { name: "删除" }).click();
+  await expect(item(mine)).toHaveCount(0);
+});

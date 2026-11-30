@@ -834,7 +834,7 @@ func (e *engine) Runners() ([]api.Runner, error) {
 		if levels == nil {
 			levels = []string{}
 		}
-		out[i] = api.Runner{Name: r.Name, Title: r.Title, Preset: r.Preset, Agent: r.PromptVia != "", Permissions: levels}
+		out[i] = api.Runner{Name: r.Name, Title: r.Title, Preset: r.Preset, Overrides: !r.Preset && runner.HasPreset(r.Name), Agent: r.PromptVia != "", Permissions: levels}
 	}
 	return out, nil
 }

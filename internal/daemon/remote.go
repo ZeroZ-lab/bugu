@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -147,6 +149,32 @@ func (e *engine) SaveRunner(name string, raw []byte) (api.Runner, error) {
 		}
 	}
 	return api.Runner{Name: name}, nil
+}
+
+// RunnerConfig 返回一个运行器的配置原文(G7)。
+func (e *engine) RunnerConfig(name string) (json.RawMessage, error) {
+	raw, err := e.runners.Raw(name)
+	if errors.Is(err, runner.ErrNotFound) {
+		return nil, api.Wrap(api.CodeNotFound, i18n.Errorf("没有名为 %q 的运行器,可用 bugu runner list 查看现有的运行器", name))
+	} else if err != nil {
+		return nil, err
+	}
+	if !json.Valid(raw) {
+		return nil, invalid(i18n.Errorf("运行器 %s 的配置文件不是合法的 JSON。直接修改 %s,或用 bugu runner rm %s 删除它", name, filepath.Join(e.store.RunnersDir(), name+".json"), name))
+	}
+	return raw, nil
+}
+
+// DeleteRunner 删除一份用户自己的运行器配置(G7)。用到它的任务下次运行时因找不到运行器而失败。
+func (e *engine) DeleteRunner(name string) error {
+	if _, err := e.runners.Raw(name); errors.Is(err, runner.ErrNotFound) {
+		return api.Wrap(api.CodeNotFound, i18n.Errorf("没有名为 %q 的运行器,可用 bugu runner list 查看现有的运行器", name))
+	}
+	err := e.store.DeleteRunnerConfig(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return invalid(i18n.Errorf("%s 是自带的预设,不能删除;要改它的参数,保存一份同名的配置覆盖它", name))
+	}
+	return err
 }
 
 // Plan 说明立即运行一次会执行什么,不启动任何进程(bugu run --dry-run)。

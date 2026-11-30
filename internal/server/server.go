@@ -52,6 +52,10 @@ type Backend interface {
 	// SaveRunner 保存一份用户自己的运行器配置(bugu runner add)。
 	// raw 是运行器配置的 JSON,格式见 internal/runner。
 	SaveRunner(name string, raw []byte) (api.Runner, error)
+	// RunnerConfig 返回一个运行器的配置原文,用户自己的配置优先于预设(G7)。
+	RunnerConfig(name string) (json.RawMessage, error)
+	// DeleteRunner 删除一份用户自己的运行器配置;与预设同名的删除后回到预设。预设本身不能删除。
+	DeleteRunner(name string) error
 	// Plan 说明立即运行一次会执行什么,但不运行(bugu run --dry-run)。
 	Plan(name string) (api.Plan, error)
 	// UpdateSettings 保存设置并立即生效,返回生效后的设置。
@@ -223,6 +227,8 @@ func New(b Backend, check func(token string) Access) http.Handler {
 		}
 		return b.SaveRunner(r.PathValue("name"), raw)
 	})
+	handle("DELETE /runners/{name}", func(r *http.Request) (any, error) { return struct{}{}, b.DeleteRunner(r.PathValue("name")) })
+	handle("GET /runners/{name}", func(r *http.Request) (any, error) { return b.RunnerConfig(r.PathValue("name")) })
 	handle("GET /tasks/{name}/plan", func(r *http.Request) (any, error) { return b.Plan(r.PathValue("name")) })
 	handle("PUT /settings", func(r *http.Request) (any, error) {
 		var s api.Settings

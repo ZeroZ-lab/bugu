@@ -80,7 +80,9 @@ type Runner struct {
 	Name   string `json:"name"`
 	Title  string `json:"title,omitempty"`
 	Preset bool   `json:"preset"` // 自带的预设,而不是用户自己的配置
-	Agent  bool   `json:"agent"`  // 能否用于 AI 命令行步骤
+	// Overrides 表示这份用户配置与某个预设同名,删除后回到预设(G7)。
+	Overrides bool `json:"overrides,omitempty"`
+	Agent     bool `json:"agent"` // 能否用于 AI 命令行步骤
 	// Permissions 是任务可以为它选择的权限级别,由低到高,第一个是默认值;
 	// 为空表示这个运行器不适用权限级别。
 	Permissions []string `json:"permissions"`

@@ -96,6 +96,10 @@ func (f *fake) Hook(secret string, payload []byte, key string) (task.Run, error)
 func (f *fake) SaveRunner(name string, raw []byte) (api.Runner, error) {
 	return api.Runner{Name: name}, f.call("SaveRunner " + name + " " + string(raw))
 }
+func (f *fake) RunnerConfig(name string) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), f.call("RunnerConfig " + name)
+}
+func (f *fake) DeleteRunner(name string) error { return f.call("DeleteRunner " + name) }
 func (f *fake) Plan(name string) (api.Plan, error) {
 	return api.Plan{Task: name}, f.call("Plan " + name)
 }

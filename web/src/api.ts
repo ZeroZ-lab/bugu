@@ -65,8 +65,16 @@ export interface Task {
 export interface Runner {
   name: string;
   title?: string;
+  preset?: boolean; // 自带的预设
+  overrides?: boolean; // 与预设同名的自定义配置,删除后回到预设(G7)
   agent?: boolean;
   permissions?: string[];
+}
+
+export interface RunnerCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
 }
 
 export interface Run {

@@ -1,6 +1,7 @@
 import { api, type Settings } from "./api";
 import { Component, h, type Child } from "./dom";
 import { HostsSection } from "./HostsSection";
+import { RunnersSection } from "./RunnersSection";
 import { LANG_NAMES, n, t, type Lang } from "./i18n";
 import { getTheme, setTheme, type Theme } from "./theme";
 import { Choice } from "./ui";
@@ -63,6 +64,7 @@ export class SettingsView extends Component<Props> {
           language && Choice({ name: "language", value: language, options: languages, onChange: onLanguage }),
           h("p", { class: "muted" }, t("对所有窗口、菜单栏和系统通知生效。命令行用 --lang 单独指定。")),
         ),
+        h(RunnersSection, {}),
         h(HostsSection, { onChanged: onHostsChanged }),
         h(
           "fieldset",

@@ -271,6 +271,16 @@ func (c *Client) SaveRunner(name string, raw json.RawMessage) (r api.Runner, err
 	return r, c.do("PUT", "/runners/"+url.PathEscape(name), nil, raw, &r)
 }
 
+// RunnerConfig 返回一个运行器的配置原文。
+func (c *Client) RunnerConfig(name string) (raw json.RawMessage, err error) {
+	return raw, c.do("GET", "/runners/"+url.PathEscape(name), nil, nil, &raw)
+}
+
+// DeleteRunner 删除一份用户自己的运行器配置。
+func (c *Client) DeleteRunner(name string) error {
+	return c.do("DELETE", "/runners/"+url.PathEscape(name), nil, nil, nil)
+}
+
 // Plan 说明立即运行一次会执行什么,不运行。
 func (c *Client) Plan(name string) (p api.Plan, err error) {
 	return p, c.do("GET", taskPath(name, "/plan"), nil, nil, &p)

@@ -411,6 +411,11 @@ func (s *Store) SaveRunnerConfig(name string, data []byte) error {
 	return writeFile(filepath.Join(dir, filepath.Base(name)+".json"), append(data, '\n'))
 }
 
+// DeleteRunnerConfig 删除 runners/<名字>.json;文件不存在时返回 fs.ErrNotExist。
+func (s *Store) DeleteRunnerConfig(name string) error {
+	return os.Remove(filepath.Join(s.RunnersDir(), filepath.Base(name)+".json"))
+}
+
 // Dir 返回数据目录。
 func (s *Store) Dir() string { return s.dir }
 

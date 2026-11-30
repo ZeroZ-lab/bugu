@@ -118,7 +118,7 @@ label small { font-weight: 400; font-size: 12px; color: var(--muted); }
 input:not([type=radio]):not([type=checkbox]), select, textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background-color: var(--surface); font-weight: 400; font-size: 14px; }
 /* 单行的输入框和下拉框一样高:浏览器默认各不相同(下拉框、文本框、时间框差几像素),并排时底边对不齐。 */
 input:not([type=radio]):not([type=checkbox]), select { height: 34px; }
-.card input, .card select, .bar select, dialog input, dialog select { background-color: var(--bg); }
+.card input, .card select, .bar select, dialog input, dialog select, dialog textarea { background-color: var(--bg); }
 /* 下拉框自己画箭头:浏览器自带的样式会给文字多留几像素,和上下输入框里的文字左边对不齐,各浏览器还不一样。 */
 select { appearance: none; padding-right: 28px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
 /* 去掉浏览器给单选框、复选框的外边距,让它们和下面输入框的左边对齐;和文字的间距由所在的 label 给。 */
@@ -145,6 +145,8 @@ label.inline select { width: auto; max-width: 220px; }
 .warn-text { color: var(--warn); font-size: 13px; }
 .host-form { display: grid; gap: 4px; }
 .host-form button { justify-self: start; margin-top: 6px; }
+.runners .detail { overflow-wrap: anywhere; font-size: 13px; }
+.runner-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings p.muted { margin: 6px 0 0; font-size: 13px; }
 textarea { resize: vertical; font-family: var(--mono); font-size: 12.5px; }
 /* min-width: 0:fieldset 默认不会比内容窄,里面横向滚动的一排卡片会把它撑出页面。 */
@@ -265,4 +267,4 @@ details.raw { margin-top: 16px; }
 details.raw > summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 600; }
 
 /* 页面由自定义元素组成(决策记录 0017)。它们只是容器,不参与布局。 */
-bugu-app, bugu-tasks, bugu-inbox, bugu-runs, bugu-settings, bugu-hosts, bugu-task-page, bugu-task-form, bugu-step-cards, bugu-run-dialog { display: contents; }
+bugu-app, bugu-tasks, bugu-inbox, bugu-runs, bugu-settings, bugu-hosts, bugu-runners, bugu-task-page, bugu-task-form, bugu-step-cards, bugu-run-dialog { display: contents; }

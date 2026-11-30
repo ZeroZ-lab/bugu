@@ -61,7 +61,7 @@ bin/bugu inbox                # 未读的结果
 
 ### AI 命令行
 
-布谷通过运行器启动 AI 命令行。内置 Claude Code、Codex 和 Pi,其他的用 `bugu runner add` 添加。
+布谷通过运行器启动 AI 命令行。内置 Claude Code、Codex 和 Pi。在设置页里新建、修改、检查和删除运行器,或用 `bugu runner add`、`show`、`rm`。
 
 ```sh
 bin/bugu runner check         # 本机装了哪些 AI 命令行、能否启动

@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,6 +59,8 @@ var usage = i18n.Text{Zh: `bugu:桌面优先的定时任务应用
   bugu language [auto|zh|en]         查看或设置后台和界面的语言,auto 表示跟随系统
   bugu run <任务> --dry-run          列出立即运行时会执行的命令,不真正运行
   bugu runner add <文件>             添加或替换一份运行器配置(JSON),- 表示标准输入
+  bugu runner show <运行器>          输出一个运行器的配置(JSON),自己的配置优先于预设
+  bugu runner rm <运行器>...         删除自己添加的运行器配置;与预设同名的删除后回到预设
   bugu token list | create <名字> | revoke <名字>  管理访问令牌;新令牌只显示一次
   bugu host add <名字> <地址> --token <令牌> | list | rm <名字>  登记其他主机,之后用 --host <名字> 操作它
   bugu doctor                        检查运行环境:数据目录、后台、登录 shell、运行器、登记的主机
@@ -108,6 +111,8 @@ Usage:
   bugu language [auto|zh|en]         Show or set the language of the backend and the UI; auto follows the system
   bugu run <task> --dry-run          List the commands a run would execute, without running
   bugu runner add <file>             Add or replace a runner configuration (JSON), - for standard input
+  bugu runner show <runner>          Print a runner's configuration (JSON); your own takes precedence over the preset
+  bugu runner rm <runner>...         Delete runner configurations you added; one named like a preset falls back to the preset
   bugu token list | create <name> | revoke <name>  Manage access tokens; a new token is shown only once
   bugu host add <name> <url> --token <token> | list | rm <name>  Register other hosts, then act on one with --host <name>
   bugu doctor                        Check the environment: data directory, backend, login shell, runners, registered hosts
@@ -1099,18 +1104,48 @@ func runnerCmd(e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(rest) == 0 || (rest[0] != "list" && rest[0] != "check" && rest[0] != "add") || (rest[0] != "check" && len(rest) > 2) || (rest[0] == "list" && len(rest) > 1) {
-		return bad(i18n.Errorf("用法:bugu runner list,bugu runner check [运行器]...,或 bugu runner add <文件>"))
+	usage := bad(i18n.Errorf("用法:bugu runner list,bugu runner check [运行器]...,bugu runner show <运行器>,bugu runner rm <运行器>...,或 bugu runner add <文件>"))
+	if len(rest) == 0 {
+		return usage
+	}
+	switch {
+	case rest[0] == "list" && len(rest) == 1, rest[0] == "check":
+	case rest[0] == "add" && len(rest) != 2:
+		return bad(i18n.Errorf("用法:bugu runner add <文件>,- 表示标准输入"))
+	case rest[0] == "add", rest[0] == "show" && len(rest) == 2, rest[0] == "rm" && len(rest) > 1:
+	default:
+		return usage
 	}
 	c, err := e.client()
 	if err != nil {
 		return err
 	}
-	if rest[0] == "add" {
-		if len(rest) != 2 {
-			return bad(i18n.Errorf("用法:bugu runner add <文件>,- 表示标准输入"))
-		}
+	switch rest[0] {
+	case "add":
 		return runnerAdd(e, c, rest[1])
+	case "show":
+		raw, err := c.RunnerConfig(rest[1])
+		if err != nil {
+			return err
+		}
+		var out bytes.Buffer
+		if err := json.Indent(&out, raw, "", "  "); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(e.stdout, out.String())
+		return err
+	case "rm":
+		var deleted []string
+		for _, name := range rest[1:] {
+			if err := c.DeleteRunner(name); err != nil {
+				return err
+			}
+			deleted = append(deleted, name)
+			if !e.json {
+				fmt.Fprint(e.stdout, i18n.T("已删除运行器 %s\n", name))
+			}
+		}
+		return e.show(map[string][]string{"deleted": deleted}, func() {})
 	}
 	if rest[0] == "list" {
 		runners, err := c.Runners()

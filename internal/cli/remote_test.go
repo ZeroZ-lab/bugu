@@ -123,6 +123,103 @@ func TestDryRunAndRunnerAdd(t *testing.T) {
 	}
 }
 
+// presetName 返回一个自带预设的名字;测试里不写厂商名(AGENTS.md 硬规则 3)。
+func presetName(t *testing.T) string {
+	t.Helper()
+	var list []api.Runner
+	jsonOK(t, &list, "runner", "list")
+	for _, r := range list {
+		if r.Preset {
+			return r.Name
+		}
+	}
+	t.Fatal("没有预设")
+	return ""
+}
+
+// addRunner 用 runner add 保存一份运行器配置。
+func addRunner(t *testing.T, name, command string) {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), name+".json")
+	os.WriteFile(file, []byte(`{"name": "`+name+`", "command": ["`+command+`"], "prompt_via": "arg"}`), 0o600)
+	ok(t, "runner", "add", file)
+}
+
+// runnerByName 从 runner list 里找出一个运行器。
+func runnerByName(t *testing.T, name string) (api.Runner, bool) {
+	t.Helper()
+	var list []api.Runner
+	jsonOK(t, &list, "runner", "list")
+	for _, r := range list {
+		if r.Name == name {
+			return r, true
+		}
+	}
+	return api.Runner{}, false
+}
+
+// G7:runner show 输出配置原文,用户自己的同名配置优先于预设。
+func TestG7RunnerShow(t *testing.T) {
+	backend(t)
+	preset := presetName(t)
+	var shown struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(ok(t, "runner", "show", preset)), &shown); err != nil || shown.Name != preset {
+		t.Fatalf("预设 %s: %+v %v", preset, shown, err)
+	}
+	addRunner(t, preset, "my-own-tool")
+	if out := ok(t, "runner", "show", preset); !strings.Contains(out, `"my-own-tool"`) {
+		t.Fatalf("覆盖预设后应输出自己的配置: %s", out)
+	}
+	if r, _ := runnerByName(t, preset); r.Preset || !r.Overrides {
+		t.Fatalf("覆盖了预设的运行器: %+v", r)
+	}
+	if e := jsonFails(t, 1, "runner", "show", "nope"); e.Code != api.CodeNotFound {
+		t.Fatalf("不存在的运行器: %+v", e)
+	}
+	// 不合法的名字不会读到数据目录之外。".." 由 HTTP 路由自己挡掉,只要求失败。
+	jsonFails(t, 1, "runner", "show", "..")
+	for _, name := range []string{"../token", ".hidden"} {
+		if e := jsonFails(t, 1, "runner", "show", name); e.Code != api.CodeNotFound {
+			t.Fatalf("runner show %q: %+v", name, e)
+		}
+		if e := jsonFails(t, 1, "runner", "rm", name); e.Code != api.CodeNotFound {
+			t.Fatalf("runner rm %q: %+v", name, e)
+		}
+	}
+	// 手改坏了的配置文件:说明怎么修,包括删掉它回到预设。
+	os.WriteFile(filepath.Join(os.Getenv("BUGU_HOME"), "runners", preset+".json"), []byte("{ broken"), 0o600)
+	if e := jsonFails(t, 1, "runner", "show", preset); e.Code != api.CodeInvalid || !strings.Contains(e.Message, "bugu runner rm "+preset) {
+		t.Fatalf("坏掉的配置文件: %+v", e)
+	}
+	ok(t, "runner", "rm", preset)
+	if r, _ := runnerByName(t, preset); !r.Preset {
+		t.Fatalf("删掉坏文件后应回到预设: %+v", r)
+	}
+}
+
+// G7:runner rm 删除自己的配置;覆盖了预设的删掉后回到预设,预设本身不能删。
+func TestG7RunnerRm(t *testing.T) {
+	backend(t)
+	preset := presetName(t)
+	addRunner(t, preset, "my-own-tool")
+	addRunner(t, "echoer", "echo")
+	ok(t, "runner", "rm", "echoer", preset)
+	if _, found := runnerByName(t, "echoer"); found {
+		t.Fatal("echoer 删除后仍在列表里")
+	}
+	if r, _ := runnerByName(t, preset); !r.Preset || r.Overrides {
+		t.Fatalf("删除覆盖后应回到预设: %+v", r)
+	}
+	if e := jsonFails(t, 1, "runner", "rm", preset); e.Code != api.CodeInvalid || !strings.Contains(e.Message, "预设") {
+		t.Fatalf("预设不能删: %+v", e)
+	}
+	if e := jsonFails(t, 1, "runner", "rm", "echoer"); e.Code != api.CodeNotFound {
+		t.Fatalf("已经删掉的: %+v", e)
+	}
+}
+
 // C5 G5 C6 决策记录 0015:创建的令牌能管理任务,不能管理令牌;作废后立即失效。
 // --host 对登记过的另一台主机执行命令;明文公网地址给出警告。
 func TestC5TokensAndHosts(t *testing.T) {
